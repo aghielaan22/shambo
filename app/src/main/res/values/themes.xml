@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SHAMBO" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#080B08</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

@@ -1,0 +1,103 @@
+---
+layout: null
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="SHAMBO is an Android launcher with a command palette, workspaces, and everyday tools.">
+  <title>SHAMBO · Android Launcher</title>
+  <link rel="icon" type="image/png" href="./shambo-mark.png">
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, sans-serif;
+      background: #111423;
+      color: #f5f6ff;
+      --muted: #c1c7e0;
+      --accent: #b5bfff;
+      --line: #424966;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at top right, #262b5e, transparent 55%);
+      line-height: 1.55;
+    }
+    .wrap { width: min(100% - 2rem, 64rem); margin-inline: auto; }
+    header, footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: .75rem 1.5rem;
+      padding-block: 1rem;
+    }
+    header { border-bottom: 1px solid var(--line); }
+    footer { border-top: 1px solid var(--line); }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    a:focus-visible { outline: 2px solid #d3d9ff; outline-offset: 5px; }
+    main { padding-block: clamp(2rem, 8vw, 5rem); }
+    .hero { display: grid; gap: 1.5rem; align-items: center; }
+    h1 { font-size: clamp(3rem, 12vw, 6rem); line-height: 1; letter-spacing: -.05em; margin: .25rem 0 1rem; }
+    .hero img { width: clamp(7rem, 19vw, 12rem); height: auto; }
+    .version { color: var(--accent); font: 600 .9rem ui-monospace, monospace; }
+    p { color: var(--muted); margin: .5rem 0 0; }
+    .hero p { font-size: 1.15rem; max-width: 43ch; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.2rem; margin-top: 1.5rem; }
+    .primary { background: #b5bfff; color: #111423; font-weight: 700; border-radius: .65rem; padding: .65rem 1rem; text-decoration: none; }
+    .tools { margin-top: clamp(2.5rem, 7vw, 4.5rem); }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .85rem; }
+    article { background: #1a1e33; border: 1px solid var(--line); border-radius: .9rem; padding: 1rem 1.15rem; }
+    h2, h3 { line-height: 1.25; }
+    h3 { margin: 0; }
+    @media (min-width: 42rem) { .hero { grid-template-columns: minmax(0, 1fr) auto; } }
+  </style>
+</head>
+<body>
+  {% assign repo = site.github.repository_url %}
+  <header class="wrap">
+    <strong>SHAMBO for Android</strong>
+    <a href="{{ repo }}">View on GitHub</a>
+  </header>
+  <main class="wrap">
+    <section class="hero" aria-labelledby="title">
+      <div>
+        <div class="version">v0.0.1-alpha</div>
+        <h1 id="title">SHAMBO</h1>
+        <p>An Android launcher with your folders, commands, and everyday tools close at hand.</p>
+        <div class="actions">
+          <a class="primary" href="{{ repo }}/releases/tag/v0.0.1-alpha">Get the alpha</a>
+          <a href="{{ repo }}#build-in-android-studio">Build from source</a>
+        </div>
+      </div>
+      <img src="./shambo-mark.png" width="192" height="192" alt="">
+    </section>
+    <section class="tools" aria-labelledby="tools-title">
+      <h2 id="tools-title">Make Home work for you</h2>
+      <div class="cards">
+        <article>
+          <h3>Big Brother</h3>
+          <p>Take or import images, read text and barcodes, and turn a photo into a reminder or receipt draft.</p>
+        </article>
+        <article>
+          <h3>Money and bill splitting</h3>
+          <p>Track your spending in RM, set budgets, and split a total down to the sen.</p>
+        </article>
+        <article>
+          <h3>Workspaces</h3>
+          <p>Keep notes, links, and widget stacks together and pick up where you left off.</p>
+        </article>
+      </div>
+    </section>
+    <section class="tools" aria-labelledby="build-title">
+      <h2 id="build-title">Android requirements</h2>
+      <p>SHAMBO runs on Android 8 and newer. Download the APK from the release page or build it with Android Studio.</p>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>SHAMBO · Android launcher</span>
+    <a href="{{ repo }}/issues">Report an issue</a>
+  </footer>
+</body>
+</html>
