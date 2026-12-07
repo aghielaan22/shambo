@@ -20,10 +20,13 @@ import kotlin.math.roundToInt
 internal fun GlassControls(g: GlassSettings, palette: TerminalPalette, mode: LensMode, onChange: (GlassSettings) -> Unit) {
     StudioGroup("Glass surface", palette) {
         StudioToggle("Show glass", g.enabled) { onChange(g.copy(enabled = it)) }
-        Text(mode.label, color = palette.secondary)
-        if (mode == LensMode.COMPATIBLE) {
-            Text("Optical refraction and color splitting require hardware-accelerated Android 13 or later.",
-                style = MaterialTheme.typography.bodySmall)
+        if (mode == LensMode.OPTICAL || g.optical) {
+            StudioToggle("Optical glass", g.optical) { onChange(g.copy(optical = it)) }
+        }
+        val activeMode = if (g.optical) mode else LensMode.COMPATIBLE
+        Text(activeMode.label, color = palette.secondary)
+        if (g.optical && mode == LensMode.COMPATIBLE) {
+            Text("Optical effects are unavailable on this device.", style = MaterialTheme.typography.bodySmall)
         }
         StudioAmount("Opacity", g.opacity, g.enabled) { onChange(g.copy(opacity = it)) }
         StudioAmount("Frost blur", g.blur, g.enabled) { onChange(g.copy(blur = it)) }
@@ -31,7 +34,7 @@ internal fun GlassControls(g: GlassSettings, palette: TerminalPalette, mode: Len
         StudioAmount("Corner radius", g.corners, display = "${g.cornerDp.roundToInt()} dp") { onChange(g.copy(corners = it)) }
         StudioAmount("Shadow", g.shadow) { onChange(g.copy(shadow = it)) }
     }
-    val optics = g.enabled && mode == LensMode.OPTICAL
+    val optics = g.enabled && g.optical && mode == LensMode.OPTICAL
     StudioGroup("Refraction", palette) {
         StudioAmount("Refraction strength", g.refraction, optics) { onChange(g.copy(refraction = it)) }
         StudioAmount("Lens edge depth", g.lensDepth, optics) { onChange(g.copy(lensDepth = it)) }

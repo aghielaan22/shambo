@@ -40,6 +40,10 @@ internal fun HostedWidget(
     palette: TerminalPalette,
     onConfigure: (HomeWidget.Android) -> Unit
 ) {
+    if (!widgets.hostReady) {
+        Text(widget.label, style = MaterialTheme.typography.titleMedium)
+        return
+    }
     val info = remember(widgets, widget.id, widgets.providerRevision) { widgets.providerInfo(widget) }
     if (info == null) {
         Text(widget.label, style = MaterialTheme.typography.titleMedium)

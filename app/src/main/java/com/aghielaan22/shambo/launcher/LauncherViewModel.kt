@@ -29,6 +29,8 @@ import com.aghielaan22.shambo.widgets.HomeWidgetController
 import com.aghielaan22.shambo.widgets.HomeWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 internal enum class CommandDisposition {
@@ -113,9 +115,12 @@ internal class LauncherViewModel(application: Application) : AndroidViewModel(ap
         private set
 
     init {
+        Gestures.load(application)
         scanApps()
         viewModelScope.launch {
-            appsRepository.catalogChanges().collect {
+            appsRepository.catalogChanges().collectLatest {
+                // Package installs and updates can dispatch several callbacks in one batch.
+                delay(250)
                 scanJob?.cancel()
                 scanApps()
             }
@@ -145,6 +150,23 @@ internal class LauncherViewModel(application: Application) : AndroidViewModel(ap
 
     fun openAppearance() {
         appearanceOpen = true
+    }
+
+    /** Runs a gesture action. Returns a short notice when the action could not run, otherwise null. */
+    fun runGesture(action: GestureAction): String? = when (action) {
+        GestureAction.NONE -> null
+        GestureAction.SEARCH -> { overlay = LauncherOverlay.PALETTE; null }
+        GestureAction.CONSOLE -> { overlay = LauncherOverlay.CONSOLE; null }
+        GestureAction.APPS -> { selectPanel(LauncherPanel.APPS); null }
+        GestureAction.DECK -> { openDeck(); null }
+        GestureAction.LOCK_SCREEN -> systemGesture { it.lockScreen() }
+        GestureAction.NOTIFICATIONS -> systemGesture { it.openNotifications() }
+    }
+
+    private fun systemGesture(perform: (ShamboAccessibilityService) -> Boolean): String? {
+        val service = ShamboAccessibilityService.instance
+            ?: return "Turn on SHAMBO in Accessibility settings first (Features > Launcher settings > Gestures)."
+        return if (perform(service)) null else "This gesture is not available on this device."
     }
 
     fun closeAppearance() {

@@ -63,7 +63,11 @@ internal fun AppsPanel(
                 TextButton(onClick = onRefresh) { Text("Retry", color = palette.primary) }
             }
             is AppCatalog.Ready -> {
-                val filtered = remember(catalog.apps, query) { catalog.apps.filter { it.matches(query.trim()) } }
+                val search = query.trim()
+                val filtered = remember(catalog.apps, search) {
+                    if (search.isEmpty()) catalog.apps else catalog.apps.filter { it.matches(search) }
+                }
+                val quickLaunch = filtered.singleOrNull()?.takeIf { search.isNotEmpty() }
 
                 OutlinedTextField(
                     value = query,
@@ -73,8 +77,14 @@ internal fun AppsPanel(
                     trailingIcon = if (query.isNotEmpty()) {
                         { TextButton(onClick = { onQueryChange("") }) { Text("Clear") } }
                     } else null,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                    keyboardOptions = KeyboardOptions(imeAction = if (quickLaunch != null) ImeAction.Go else ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = { focus.clearFocus() },
+                        onGo = {
+                            focus.clearFocus()
+                            quickLaunch?.let(onLaunch)
+                        }
+                    ),
                     singleLine = true,
                     colors = terminalFieldColors(palette)
                 )

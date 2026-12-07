@@ -61,7 +61,8 @@ internal data class GlassSettings(
     val rimWidth: Float = .33f,
     val tint: Float = .20f,
     val shadow: Float = .48f,
-    val corners: Float = .62f
+    val corners: Float = .62f,
+    val optical: Boolean = false
 ) {
     val cornerDp: Float get() = corners * 36f
 }

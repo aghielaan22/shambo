@@ -8,6 +8,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.OneShotPreDrawListener
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.ViewModelProvider
 import com.aghielaan22.shambo.bigbrother.CaptureInput
 import com.aghielaan22.shambo.bigbrother.CaptureMode
@@ -23,6 +25,19 @@ class MainActivity : ComponentActivity() {
     private val captureInput by lazy { CaptureInput(this) }
     private var captureMode: CaptureMode? = null
     private var cameraFile: File? = null
+    private var widgetPreDraw: OneShotPreDrawListener? = null
+    private var widgetsListening = false
+    private var widgetRestorePending = true
+    private var recreated = false
+
+    private val startWidgets = Runnable {
+        if (widgetRestorePending) {
+            launcher.homeWidgets.restore(wasRecreated = recreated)
+            widgetRestorePending = false
+        }
+        launcher.homeWidgets.startListening()
+        widgetsListening = true
+    }
 
     private val takePicture = registerForActivityResult(GrantingTakePicture()) { saved ->
         val file = cameraFile
@@ -59,7 +74,7 @@ class MainActivity : ComponentActivity() {
         captureMode?.let { mode ->
             if (launcher.features.page == null) launcher.features.show(FeaturePage.BigBrother(mode.section))
         }
-        launcher.homeWidgets.restore(wasRecreated = savedInstanceState != null)
+        recreated = savedInstanceState != null
         setContent {
             LauncherScreen(
                 launcher,
@@ -102,16 +117,27 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        launcher.homeWidgets.startListening()
+        val decor = window.decorView
+        // Give Home a frame before synchronous calls into the Android widget service.
+        widgetPreDraw = decor.doOnPreDraw {
+            widgetPreDraw = null
+            decor.post(startWidgets)
+        }
     }
 
     override fun onStop() {
-        launcher.homeWidgets.stopListening()
+        widgetPreDraw?.removeListener()
+        widgetPreDraw = null
+        window.decorView.removeCallbacks(startWidgets)
+        if (widgetsListening) {
+            launcher.homeWidgets.stopListening()
+            widgetsListening = false
+        }
         super.onStop()
     }
 
     override fun onDestroy() {
-        launcher.homeWidgets.host.releaseViews()
+        launcher.homeWidgets.releaseViews()
         super.onDestroy()
     }
 

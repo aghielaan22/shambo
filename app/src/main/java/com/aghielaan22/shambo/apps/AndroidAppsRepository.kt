@@ -17,6 +17,7 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
@@ -54,6 +55,7 @@ internal class AndroidAppsRepository(private val context: Context) {
         try {
             val apps = packageManager.queryIntentActivities(intent, 0)
                 .mapNotNull { resolved ->
+                    ensureActive()
                     val activity = resolved.activityInfo ?: return@mapNotNull null
                     LauncherApp(
                         label = try {

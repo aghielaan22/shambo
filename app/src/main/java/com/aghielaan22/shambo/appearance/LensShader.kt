@@ -4,6 +4,7 @@ import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
+import android.util.Log
 import androidx.annotation.RequiresApi
 
 internal enum class LensMode(val label: String) {
@@ -21,7 +22,7 @@ private val runtimeLensReady by lazy {
 }
 
 @RequiresApi(33)
-internal class OpticalLens {
+internal class OpticalLens private constructor() {
     private val program = RuntimeShader(lensProgram)
     val shader: Shader get() = program
 
@@ -36,6 +37,15 @@ internal class OpticalLens {
 
     fun setBackdrop(source: BitmapShader) {
         program.setInputShader("backdrop", source)
+    }
+
+    companion object {
+        fun create(): OpticalLens? = try {
+            OpticalLens()
+        } catch (error: RuntimeException) {
+            Log.w("ShamboGlass", "Using compatible glass after shader creation failed", error)
+            null
+        }
     }
 }
 

@@ -56,7 +56,8 @@ internal fun LauncherBackdrop(palette: TerminalPalette) {
     val a = LocalAppearance.current
     val backdrop = LocalBackdrop.current ?: return
     val art = backdrop.art
-    val grain = remember { createGrain() }
+    val showGrain = a.grain > 0f
+    val grain = remember(showGrain) { if (showGrain) createGrain() else null }
     androidx.compose.foundation.Canvas(
         Modifier
             .androidBackdropPosition { bounds -> backdrop.viewport.bounds = bounds }
@@ -69,9 +70,11 @@ internal fun LauncherBackdrop(palette: TerminalPalette) {
                     bitmap.setCropMatrix(matrix, size, Offset.Zero, a.backdropZoom)
                     Paint(Paint.FILTER_BITMAP_FLAG).apply { shader = bitmap.tilingShader().apply { setLocalMatrix(matrix) } }
                 }
-                val noise = Paint().apply {
-                    shader = BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-                    alpha = (a.grain * 118f).toInt()
+                val noise = grain?.let {
+                    Paint().apply {
+                        shader = BitmapShader(it, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+                        alpha = (a.grain * 118f).toInt()
+                    }
                 }
                 val scanStride = 4.dp.toPx()
                 onDrawBehind {
@@ -80,7 +83,7 @@ internal fun LauncherBackdrop(palette: TerminalPalette) {
                         wallpaper?.let { native.drawRect(0f, 0f, size.width, size.height, it) }
                     }
                     drawRect(palette.background.copy(alpha = a.backdropDim))
-                    if (a.grain > 0f) {
+                    if (noise != null) {
                         drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, size.width, size.height, noise) }
                     }
                     if (a.scanlines > 0f) {
@@ -106,15 +109,18 @@ internal fun Modifier.glassSurface(
     val g = a.glass
     val backdrop = LocalBackdrop.current
     val shape = remember(g.corners) { RoundedCornerShape(g.cornerDp.dp) }
+    val samplesBackdrop = g.enabled && backdrop?.art != null
     val position = remember { BackdropViewport() }
-    val optical = if (g.enabled && backdrop?.art != null) {
+    val positionTracking = if (samplesBackdrop) {
+        Modifier.androidBackdropPosition { position.bounds = it }
+    } else Modifier
+    val optical = samplesBackdrop && g.optical &&
         deviceLensMode(LocalView.current.isHardwareAccelerated) == LensMode.OPTICAL
-    } else false
     val lens = remember(optical) {
-        if (Build.VERSION.SDK_INT >= 33 && optical) OpticalLens() else null
+        if (Build.VERSION.SDK_INT >= 33 && optical) OpticalLens.create() else null
     }
     return this
-        .androidBackdropPosition { position.bounds = it }
+        .then(positionTracking)
         .shadow((g.shadow * 14 * elevationMultiplier).dp, shape, clip = false)
         .clip(shape)
         .drawWithCache {
@@ -124,7 +130,7 @@ internal fun Modifier.glassSurface(
             val art = backdrop?.art
             val image = art?.image
             val source = if (g.enabled) image?.tilingShader() else null
-            val soft = if (g.enabled && !optical) art?.soft?.tilingShader() else null
+            val soft = if (g.enabled && lens == null && g.blur > 0f) art?.soft?.tilingShader() else null
             val matrix = Matrix()
             val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { shader = source }
             val blurPaint = soft?.let {

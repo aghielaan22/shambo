@@ -66,8 +66,9 @@ internal fun AppearanceTheme(
         value = withContext(Dispatchers.Default) { createBackdrop(appearance.backdrop, palette, imported) }
     }
     val viewport = remember { BackdropViewport() }
-    val loadedFont by produceState<FontFamily?>(null, store, fontRevision) {
-        value = store.customFont.read()?.let(::FontFamily)
+    val needsCustomFont = appearance.font == Typeface.CUSTOM || appearance.clock.face == Typeface.CUSTOM
+    val loadedFont by produceState<FontFamily?>(null, store, fontRevision, needsCustomFont) {
+        value = if (needsCustomFont) store.customFont.read()?.let(::FontFamily) else null
     }
     val face = if (appearance.font == Typeface.CUSTOM) loadedFont ?: appearance.font.family else appearance.font.family
     val typography = remember(face, appearance.textWeight, appearance.tracking) { appearance.typography(face) }

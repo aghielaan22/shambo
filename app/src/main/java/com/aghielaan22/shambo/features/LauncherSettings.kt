@@ -7,6 +7,9 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -16,10 +19,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.aghielaan22.shambo.launcher.GestureAction
+import com.aghielaan22.shambo.launcher.Gestures
+import com.aghielaan22.shambo.launcher.ShamboAccessibilityService
 import com.aghielaan22.shambo.ui.components.TerminalCard
 import com.aghielaan22.shambo.ui.theme.TerminalPalette
 
@@ -36,10 +45,79 @@ internal fun LauncherSettings(palette: TerminalPalette, runCommand: (String) -> 
         }) { Text(if (isHome) "Android Home settings" else "Set as default Home") }
         if (error) Text("Could not open Home settings on this device.")
     }
+    GestureSettings(palette)
     TerminalCard("Home and appearance", palette) {
         OutlinedButton(onClick = { runCommand("appearance") }) { Text("Appearance and layout") }
         OutlinedButton(onClick = { runCommand("home") }) { Text("Home and widgets") }
     }
+}
+
+@Composable
+private fun GestureSettings(palette: TerminalPalette) {
+    val context = LocalContext.current
+    remember(context) { Gestures.load(context) }
+    val config = Gestures.config
+    val enabled = rememberAccessibilityEnabled()
+    var error by remember { mutableStateOf(false) }
+    TerminalCard("Gestures", palette) {
+        Text("Tap an action to change it.", color = palette.muted)
+        GestureRow("Double tap Home", config.doubleTapHome) {
+            Gestures.update(context, config.copy(doubleTapHome = it))
+        }
+        GestureRow("Swipe down on header", config.swipeDownHeader) {
+            Gestures.update(context, config.copy(swipeDownHeader = it))
+        }
+        GestureRow("Swipe up on dock", config.swipeUpDock) {
+            Gestures.update(context, config.copy(swipeUpDock = it))
+        }
+        if (enabled) {
+            Text("Lock screen and notification gestures are ready.")
+        } else {
+            Text("Lock screen and notifications need Accessibility access. SHAMBO does not read your screen.")
+            if (Build.VERSION.SDK_INT >= 33) {
+                Text(
+                    "If Android says this is a restricted setting, open SHAMBO in App info, " +
+                        "tap the menu and choose Allow restricted settings.",
+                    color = palette.muted
+                )
+            }
+            Button(onClick = {
+                error = runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }.isFailure
+            }) { Text("Open Accessibility settings") }
+            if (error) Text("Could not open Accessibility settings on this device.")
+        }
+    }
+}
+
+@Composable
+private fun GestureRow(label: String, action: GestureAction, onChange: (GestureAction) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(label, Modifier.weight(1f))
+        OutlinedButton(onClick = { onChange(action.next()) }) { Text(action.label) }
+    }
+}
+
+@Composable
+private fun rememberAccessibilityEnabled(): Boolean {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var enabled by remember(context) { mutableStateOf(ShamboAccessibilityService.isEnabled(context)) }
+    DisposableEffect(lifecycle, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) enabled = ShamboAccessibilityService.isEnabled(context)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    return enabled
 }
 
 @Composable

@@ -30,6 +30,7 @@ internal object AppearanceCodec {
         put("glass", JSONObject().apply {
             val g = a.glass
             put("enabled", g.enabled)
+            put("optical", g.optical)
             put("opacity", g.opacity.toDouble())
             put("blur", g.blur.toDouble())
             put("refraction", g.refraction.toDouble())
@@ -93,6 +94,7 @@ internal object AppearanceCodec {
             glass = defaults.glass.run {
                 copy(
                     enabled = g.optBoolean("enabled", enabled),
+                    optical = g.optBoolean("optical", optical),
                     opacity = g.amount("opacity", opacity),
                     blur = g.amount("blur", blur),
                     refraction = g.amount("refraction", refraction),

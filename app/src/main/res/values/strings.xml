@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">SHAMBO</string>
+    <string name="accessibility_service_description">Lets SHAMBO gestures lock the screen and open notifications. SHAMBO does not read what is on your screen.</string>
 </resources>

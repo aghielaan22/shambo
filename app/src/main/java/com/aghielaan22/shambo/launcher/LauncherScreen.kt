@@ -154,7 +154,7 @@ private fun LauncherDashboard(
             activeWorkspace = workspaceData?.active != null,
             onCommand = runCommand,
             modifier = if (home && !editingHome) {
-                Modifier.launcherSwipe(down = false) { model.selectPanel(LauncherPanel.APPS) }
+                Modifier.launcherSwipe(down = false) { appNotice = model.runGesture(Gestures.config.swipeUpDock) }
             } else Modifier
         )
     }
@@ -164,7 +164,8 @@ private fun LauncherDashboard(
                 editingHome = false
                 appNotice = null
                 if (it == LauncherPanel.HOME) model.returnHome() else model.selectPanel(it)
-            }, onAppearance = model::openAppearance, onDeck = model::openDeck)
+            }, onAppearance = model::openAppearance, onDeck = model::openDeck,
+                onSwipeDown = { appNotice = model.runGesture(Gestures.config.swipeDownHeader) })
             if (appearance.dockOnTop) dock()
             if (home) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = gutter)) {
@@ -179,7 +180,12 @@ private fun LauncherDashboard(
                     LauncherPanel.HOME -> {
                         Column(
                             Modifier.fillMaxSize().pointerInput(Unit) {
-                                detectTapGestures(onLongPress = { editingHome = true })
+                                detectTapGestures(
+                                    onDoubleTap = {
+                                        if (!editingHome) appNotice = model.runGesture(Gestures.config.doubleTapHome)
+                                    },
+                                    onLongPress = { editingHome = true }
+                                )
                             }.padding(horizontal = gutter).verticalScroll(homeScroll)
                                 .padding(top = appearance.sectionGap.dp, bottom = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(appearance.sectionGap.dp)

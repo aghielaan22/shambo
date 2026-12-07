@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -21,9 +22,12 @@ internal class HomeWidgetController(context: Context) {
         private set
     var providerRevision by mutableIntStateOf(0)
         private set
+    var hostReady by mutableStateOf(false)
+        private set
     private var storageReady = false
     private val main = Handler(Looper.getMainLooper())
-    val host = AndroidWidgetHost(context) { main.post { providerRevision++ } }
+    private val widgetHost = lazy { AndroidWidgetHost(context) { main.post { providerRevision++ } } }
+    val host by widgetHost
 
     init {
         read()
@@ -47,15 +51,25 @@ internal class HomeWidgetController(context: Context) {
         val kept = layout.widgets.filterIsInstance<HomeWidget.Android>().mapTo(mutableSetOf()) { it.id }
         layout.pending?.let { kept.add(it.widget.id) }
         runCatching { host.ownedIds().filterNot { it in kept }.forEach(host::delete) }
+            .onFailure { Log.w("ShamboWidgets", "Could not reconcile widget IDs", it) }
     }
 
     fun startListening() {
         runCatching { host.startListening() }
-            .onFailure { error = "Android could not refresh hosted widgets." }
+            .onFailure {
+                Log.w("ShamboWidgets", "Could not start the Android widget host", it)
+                error = "Android could not refresh hosted widgets."
+            }
         providerRevision++
+        hostReady = true
     }
 
     fun stopListening() { runCatching { host.stopListening() } }
+
+    fun releaseViews() {
+        if (widgetHost.isInitialized()) host.releaseViews()
+    }
+
     fun clearError() { error = null }
 
     fun add(activity: Activity, provider: WidgetProvider, launchBinding: (Intent) -> Unit) {

@@ -3,6 +3,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val optimizeRelease = providers.gradleProperty("shamboOptimizeRelease").map(String::toBoolean).orElse(false)
+
 android {
     namespace = "com.aghielaan22.shambo"
     compileSdk {
@@ -22,8 +24,8 @@ android {
     buildTypes {
         release {
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                enable = optimizeRelease.get()
+                if (enable) packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }

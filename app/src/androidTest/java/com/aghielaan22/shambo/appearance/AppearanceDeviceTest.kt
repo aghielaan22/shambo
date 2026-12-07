@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.aghielaan22.shambo.MainActivity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,13 +47,14 @@ class AppearanceDeviceTest {
     fun remembersCustomSettingsAndNormalizesOlderPreferences() {
         val settings = AppearancePreset.NOCTURNE.settings()
             .copy(accent = "#12ABCD", font = Typeface.CUSTOM, hidden = setOf(HomeSection.READINGS),
-                glass = GlassSettings(refraction = .76f), dockOnTop = true)
+                glass = GlassSettings(refraction = .76f, optical = true), dockOnTop = true)
             .move(HomeSection.FOLDERS, 1)
         assertEquals(settings, AppearanceCodec.decode(AppearanceCodec.encode(settings)))
 
         val decoded = AppearanceCodec.decode(
             """{"glass":{"opacity":4,"refraction":-2,"blur":"NaN"},"dockOnTop":false,"hidden":["FOLDERS"],"order":["PINS","PINS","UNKNOWN","CLOCK","FOLDERS"]}"""
         )
+        assertFalse(decoded.glass.optical)
         assertEquals(1f, decoded.glass.opacity, 0f)
         assertEquals(0f, decoded.glass.refraction, 0f)
         assertEquals(GlassSettings().blur, decoded.glass.blur, 0f)

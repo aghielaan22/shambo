@@ -33,12 +33,12 @@ import com.aghielaan22.shambo.ui.theme.TerminalPalette
 @Composable
 internal fun LauncherHeader(
     selected: LauncherPanel, palette: TerminalPalette, onSelect: (LauncherPanel) -> Unit,
-    onAppearance: () -> Unit, onDeck: () -> Unit
+    onAppearance: () -> Unit, onDeck: () -> Unit, onSwipeDown: () -> Unit = onDeck
 ) {
     val a = LocalAppearance.current
     Column(Modifier.fillMaxWidth().padding(horizontal = a.horizontalGutter.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).launcherSwipe(down = true, onDeck),
+        Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).launcherSwipe(down = true, onSwipeDown),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 if (a.showBrand) {
