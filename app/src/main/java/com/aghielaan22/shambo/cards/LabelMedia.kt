@@ -30,8 +30,24 @@ internal sealed interface LabelMedia {
         val artist: String,
         val artwork: Bitmap?,
         val playing: Boolean,
-        val actions: Long
+        val actions: Long,
+        val album: String = "",
+        val durationMs: Long = 0L,
+        val positionMs: Long = 0L,
+        val positionUpdatedAt: Long = 0L,
+        val speed: Float = 1f
     ) : LabelMedia
+}
+
+/** The sharpest artwork LAbel offers, falling back to the small notification icon. */
+private fun bestArtwork(metadata: MediaMetadata?): Bitmap? {
+    if (metadata == null) return null
+    val sharpest = listOf(
+        MediaMetadata.METADATA_KEY_ALBUM_ART,
+        MediaMetadata.METADATA_KEY_ART,
+        MediaMetadata.METADATA_KEY_DISPLAY_ICON
+    ).mapNotNull { metadata.getBitmap(it) }.maxByOrNull { it.width * it.height }
+    return sharpest ?: metadata.description?.iconBitmap
 }
 
 internal fun labelMedia(context: Context): Flow<LabelMedia> = callbackFlow {
@@ -66,12 +82,17 @@ internal fun labelMedia(context: Context): Flow<LabelMedia> = callbackFlow {
             val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
                 ?: description?.subtitle?.toString().orEmpty()
             trySend(LabelMedia.Active(
-                player, title, artist, description?.iconBitmap,
+                player, title, artist, bestArtwork(metadata),
                 when (state?.state) {
                     PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING -> true
                     else -> false
                 },
-                state?.actions ?: 0L
+                state?.actions ?: 0L,
+                metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty(),
+                (metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L).coerceAtLeast(0L),
+                state?.position ?: 0L,
+                state?.lastPositionUpdateTime ?: 0L,
+                state?.playbackSpeed ?: 1f
             ))
         } catch (_: RuntimeException) {
             trySend(LabelMedia.Unavailable)

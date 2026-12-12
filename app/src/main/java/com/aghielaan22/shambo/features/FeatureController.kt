@@ -142,13 +142,36 @@ internal class FeatureController(private val context: Context, private val scope
         store.change { data ->
             require(data.spaces.none { it.id != clean.id && it.name.equals(clean.name, true) })
             val exists = data.spaces.any { it.id == clean.id }
-            val spaces = if (exists) data.spaces.map { if (it.id == clean.id) clean else it } else data.spaces + clean
+            val spaces = if (exists) {
+                data.spaces.map { if (it.id == clean.id) clean.copy(home = it.home) else it }
+            } else data.spaces + clean
             data.copy(spaces = spaces, activeId = clean.id)
         }
         show(FeaturePage.Workspaces())
     }
 
     fun activate(id: String) = change { it.copy(activeId = id) }
+
+    fun updateWorkspaceHome(
+        workspaceId: String,
+        onFailure: (String) -> Unit = ::notice,
+        onSaved: () -> Unit = {},
+        update: (WorkspaceHomeProfile) -> WorkspaceHomeProfile
+    ) = perform("Could not save this workspace’s Home settings.", onFailure) {
+        store.change { data ->
+            require(data.spaces.any { it.id == workspaceId })
+            data.copy(spaces = data.spaces.map {
+                if (it.id == workspaceId) it.copy(home = update(it.home)) else it
+            })
+        }
+        onSaved()
+    }
+
+    fun moveSavedItem(itemId: String, workspaceId: String, feedback: (String) -> Unit) =
+        perform("Could not move the item. Check the destination for a duplicate pinned action.", feedback) {
+            store.change { it.moveSavedItem(itemId, workspaceId) }
+            feedback("Item moved.")
+        }
 
     fun saveRecipe(recipe: Recipe) = perform {
         val clean = recipe.copy(name = recipe.name.trim(), next = recipe.next.trim())
@@ -384,6 +407,7 @@ internal class FeatureController(private val context: Context, private val scope
 
     private fun perform(
         fallback: String = "Could not complete the action. Check the details and try again.",
+        onFailure: (String) -> Unit = ::notice,
         action: suspend () -> Unit
     ) {
         scope.launch {
@@ -392,7 +416,7 @@ internal class FeatureController(private val context: Context, private val scope
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                message = fallback
+                onFailure(fallback)
             }
         }
     }

@@ -26,6 +26,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.aghielaan22.shambo.apps.IconPackInfo
+import com.aghielaan22.shambo.backup.BackupCard
+import com.aghielaan22.shambo.apps.IconPacks
+import com.aghielaan22.shambo.apps.IconPreferences
+import com.aghielaan22.shambo.apps.IconSettings
+import com.aghielaan22.shambo.apps.IconStyle
 import com.aghielaan22.shambo.launcher.GestureAction
 import com.aghielaan22.shambo.launcher.Gestures
 import com.aghielaan22.shambo.launcher.ShamboAccessibilityService
@@ -45,11 +51,79 @@ internal fun LauncherSettings(palette: TerminalPalette, runCommand: (String) -> 
         }) { Text(if (isHome) "Android Home settings" else "Set as default Home") }
         if (error) Text("Could not open Home settings on this device.")
     }
+    IconSettingsCard(palette)
     GestureSettings(palette)
+    BackupCard(palette)
     TerminalCard("Home and appearance", palette) {
         OutlinedButton(onClick = { runCommand("appearance") }) { Text("Appearance and layout") }
         OutlinedButton(onClick = { runCommand("home") }) { Text("Home and widgets") }
     }
+}
+
+@Composable
+private fun IconSettingsCard(palette: TerminalPalette) {
+    val context = LocalContext.current
+    remember(context) { IconPreferences.load(context) }
+    val settings = IconPreferences.settings
+    val packs = rememberIconPacks()
+    TerminalCard("Icons", palette) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Icon style", Modifier.weight(1f))
+            OutlinedButton(onClick = {
+                val style = settings.style.next()
+                val pack = if (style == IconStyle.PACK && settings.pack.isBlank()) {
+                    packs.firstOrNull()?.packageName.orEmpty()
+                } else settings.pack
+                IconPreferences.update(context, IconSettings(style, pack))
+            }) { Text(settings.style.label) }
+        }
+        when (settings.style) {
+            IconStyle.SYSTEM -> Text("Every app keeps its own icon.", color = palette.muted)
+            IconStyle.THEMED -> Text(
+                "Tints icons with your theme color. Needs Android 13 or newer, and apps that offer a " +
+                    "themed icon. Other apps keep their normal icon.",
+                color = palette.muted
+            )
+            IconStyle.PACK -> {
+                if (packs.isEmpty()) {
+                    Text("No icon packs found. Install Cuscon from F-Droid or Google Play, then come back.")
+                } else {
+                    packs.forEach { pack ->
+                        val selected = pack.packageName == settings.pack
+                        OutlinedButton(onClick = {
+                            IconPreferences.update(context, IconSettings(IconStyle.PACK, pack.packageName))
+                        }) { Text(if (selected) "\u2713 ${pack.label}" else pack.label) }
+                    }
+                    if (settings.pack.isNotBlank() && packs.none { it.packageName == settings.pack }) {
+                        Text("The chosen icon pack is not installed, so system icons are shown.", color = palette.muted)
+                    }
+                    Text(
+                        "Icons are read from the installed pack. Apps the pack does not cover keep their own icon.",
+                        color = palette.muted
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberIconPacks(): List<IconPackInfo> {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var packs by remember(context) { mutableStateOf(IconPacks.installed(context)) }
+    DisposableEffect(lifecycle, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) packs = IconPacks.installed(context)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    return packs
 }
 
 @Composable

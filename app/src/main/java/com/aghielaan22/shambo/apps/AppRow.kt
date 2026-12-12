@@ -89,7 +89,8 @@ internal fun LauncherAppIcon(
     loadIcon: suspend (LauncherApp) -> Bitmap?,
     modifier: Modifier
 ) {
-    val icon by produceState<Bitmap?>(null, app.component) { value = loadIcon(app) }
+    val iconSettings = IconPreferences.settings
+    val icon by produceState<Bitmap?>(null, app.component, iconSettings, palette.primary) { value = loadIcon(app) }
     val bitmap = icon
     if (bitmap == null) {
         Box(modifier.background(palette.line, MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {

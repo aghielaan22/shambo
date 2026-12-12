@@ -35,6 +35,31 @@ class PaletteSearchTest {
     }
 
     @Test
+    fun compactQueriesMatchLabelsWithPunctuationSpacesAndAccents() {
+        val touchNGo = LauncherApp("Touch ’n Go eWallet", "com.example.wallet", "WalletActivity")
+        val cafe = LauncherApp("Café Finder", "com.example.food", "FoodActivity")
+        val apps = AppCatalog.Ready(listOf(touchNGo, cafe))
+
+        assertEquals(PaletteAction.App(touchNGo), PaletteSearch.find("touchngo", apps).submit)
+        assertEquals(PaletteAction.App(cafe), PaletteSearch.find("cafe finder", apps).submit)
+        assertTrue(PaletteSearch.find("---", apps).apps.isEmpty())
+    }
+
+    @Test
+    fun normalizedMatchesKeepExactLabelsFirstAndRequireAChoiceWhenAmbiguous() {
+        val accented = LauncherApp("Café", "com.example.food", "FoodActivity")
+        val literal = LauncherApp("Cafe", "com.example.other", "OtherActivity")
+        val exact = PaletteSearch.find("Cafe", AppCatalog.Ready(listOf(accented, literal)))
+
+        assertEquals(listOf(literal, accented), exact.apps)
+        assertEquals(PaletteAction.App(literal), exact.submit)
+
+        val ambiguous = PaletteSearch.find("ca-fe", AppCatalog.Ready(listOf(accented, literal)))
+        assertEquals(listOf(accented, literal), ambiguous.apps)
+        assertNull(ambiguous.submit)
+    }
+
+    @Test
     fun incompleteCommandFillsFieldAndOpenWithArgumentOffersAppRows() {
         val completion = PaletteSearch.find("op", catalog)
         assertEquals(PaletteAction.Complete("open "), completion.commands.single().action)

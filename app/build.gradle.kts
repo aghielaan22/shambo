@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.baselineprofile)
 }
 
 val optimizeRelease = providers.gradleProperty("shamboOptimizeRelease").map(String::toBoolean).orElse(false)
@@ -15,8 +16,8 @@ android {
         applicationId = "com.aghielaan22.shambo"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.0.1-alpha"
+        versionCode = 6
+        versionName = "0.0.1-beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -27,6 +28,10 @@ android {
                 enable = optimizeRelease.get()
                 if (enable) packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
+        }
+        // Benchmark builds get their own app id so measuring never replaces the installed launcher.
+        configureEach {
+            if (name == "nonMinifiedRelease" || name == "benchmarkRelease") applicationIdSuffix = ".benchmark"
         }
     }
     compileOptions {
@@ -48,10 +53,13 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation("androidx.media3:media3-session:1.11.1")
     implementation(libs.androidx.exifinterface)
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.mlkit.barcode)
     implementation(libs.mlkit.image.labeling)
     implementation(libs.mlkit.text.recognition)
+    baselineProfile(project(":baselineprofile"))
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

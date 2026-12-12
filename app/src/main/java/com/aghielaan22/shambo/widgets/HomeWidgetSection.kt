@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import com.aghielaan22.shambo.appearance.LocalAppearance
 import com.aghielaan22.shambo.appearance.glassSurface
 import com.aghielaan22.shambo.cards.AppCardContent
+import com.aghielaan22.shambo.cards.LabelCustomizeButton
 import com.aghielaan22.shambo.features.FeatureController
 import com.aghielaan22.shambo.features.Workspace
 import com.aghielaan22.shambo.features.WorkspaceData
@@ -117,6 +118,7 @@ internal fun HomeWidgetSection(
                         if (entry !is HomeWidget.Android) {
                             ResizeCardMenu(layout.cardSizes[entry.key] ?: CardSize.FULL) { widgets.resizeCard(entry, it) }
                         }
+                        if (entry is HomeWidget.AppCard && entry.app == AppCardKind.LABEL) LabelCustomizeButton(palette)
                     }
                 }
             }
@@ -159,8 +161,10 @@ private fun WidgetFrame(
     editControls: @Composable () -> Unit
 ) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        val bare = entry is HomeWidget.AppCard && entry.app == AppCardKind.LABEL && !editing
         Column(
-            Modifier.fillMaxWidth(cardSize.width).glassSurface(palette).padding(padding),
+            if (bare) Modifier.fillMaxWidth(cardSize.width)
+            else Modifier.fillMaxWidth(cardSize.width).glassSurface(palette).padding(padding),
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             when (entry) {

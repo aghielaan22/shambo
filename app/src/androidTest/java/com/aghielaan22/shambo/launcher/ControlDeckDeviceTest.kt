@@ -1,6 +1,8 @@
 package com.aghielaan22.shambo.launcher
 
+import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -32,6 +34,37 @@ class ControlDeckDeviceTest {
         compose.onNode(hasText("Apps") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).performClick()
         compose.onNodeWithText("App drawer").assertIsDisplayed()
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Edit Home").assertIsDisplayed()
+    }
+
+    @Test
+    fun backClearsAppSearchBeforeGoingHome() {
+        compose.onNode(hasText("Apps") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).performClick()
+        compose.activityRule.scenario.onActivity { activity ->
+            ViewModelProvider(activity)[LauncherViewModel::class.java].searchApps("test query")
+        }
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.onBackPressedDispatcher.onBackPressed()
+            assertEquals("", ViewModelProvider(activity)[LauncherViewModel::class.java].appSearchQuery)
+        }
+        compose.onNodeWithText("App drawer").assertIsDisplayed()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Edit Home").assertIsDisplayed()
+    }
+
+    @Test
+    fun homeIntentDismissesTheCommandPalette() {
+        compose.onNode(hasText("Search", substring = true) and hasClickAction()).performClick()
+        compose.onNodeWithText("Command palette").assertIsDisplayed()
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.startActivity(Intent(activity, MainActivity::class.java).apply {
+                action = Intent.ACTION_MAIN
+                addCategory(Intent.CATEGORY_HOME)
+            })
+        }
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("Command palette")).fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithText("Edit Home").assertIsDisplayed()
     }
 

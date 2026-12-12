@@ -48,20 +48,23 @@ internal class HomeWidgetController(context: Context) {
             val setup = layout.pending ?: return
             cancel(setup, "The previous widget setup was interrupted. Add the widget again.")
         }
-        val kept = layout.widgets.filterIsInstance<HomeWidget.Android>().mapTo(mutableSetOf()) { it.id }
-        layout.pending?.let { kept.add(it.widget.id) }
-        runCatching { host.ownedIds().filterNot { it in kept }.forEach(host::delete) }
+        val kept = layout.retainedAndroidWidgetIds()
+        runCatching { host.ownedIds().filterNot { it in kept }.forEach(::deleteHostId) }
             .onFailure { Log.w("ShamboWidgets", "Could not reconcile widget IDs", it) }
     }
 
-    fun startListening() {
-        runCatching { host.startListening() }
-            .onFailure {
-                Log.w("ShamboWidgets", "Could not start the Android widget host", it)
-                error = "Android could not refresh hosted widgets."
-            }
-        providerRevision++
-        hostReady = true
+    fun startListening(): Boolean {
+        hostReady = try {
+            host.startListening()
+            providerRevision++
+            if (error == WIDGET_LISTENER_ERROR) error = null
+            true
+        } catch (failure: RuntimeException) {
+            Log.w("ShamboWidgets", "Could not start the Android widget host", failure)
+            error = WIDGET_LISTENER_ERROR
+            false
+        }
+        return hostReady
     }
 
     fun stopListening() { runCatching { host.stopListening() } }
@@ -101,9 +104,8 @@ internal class HomeWidgetController(context: Context) {
 
     fun onBindResult(activity: Activity, result: Int, intent: Intent?) {
         val setup = layout.pending?.takeIf { it.stage == WidgetSetup.BIND } ?: return
-        if (result == Activity.RESULT_OK && resultMatches(intent, setup.widget.id)) {
-            configureNew(activity, setup)
-        } else cancel(setup)
+        if (!resultMatches(intent, setup.widget.id)) return
+        if (result == Activity.RESULT_OK) configureNew(activity, setup) else cancel(setup)
     }
 
     private fun configureNew(activity: Activity, setup: PendingWidget) {
@@ -134,7 +136,8 @@ internal class HomeWidgetController(context: Context) {
 
     fun onConfigureResult(result: Int, intent: Intent?) {
         val setup = layout.pending?.takeUnless { it.stage == WidgetSetup.BIND } ?: return
-        if (result != Activity.RESULT_OK || !resultMatches(intent, setup.widget.id)) {
+        if (!resultMatches(intent, setup.widget.id)) return
+        if (result != Activity.RESULT_OK) {
             cancel(setup)
         } else if (setup.stage == WidgetSetup.RECONFIGURE) {
             persist(layout.copy(pending = null))
@@ -192,10 +195,24 @@ internal class HomeWidgetController(context: Context) {
         }
     }
 
+    fun cancelPendingSetup() {
+        layout.pending?.let { cancel(it) }
+    }
+
     private fun cancel(setup: PendingWidget, message: String? = null) {
-        if (setup.stage != WidgetSetup.RECONFIGURE) runCatching { host.delete(setup.widget.id) }
-        val cleaned = layout.copy(pending = null)
-        if (persist(cleaned)) error = message else layout = cleaned
+        val id = setup.widget.id
+        if (layout.pending?.widget?.id != id || !persist(layout.copy(pending = null))) return
+
+        // Clear the saved request before releasing its ID. A failed write leaves the setup retryable.
+        if (setup.stage != WidgetSetup.RECONFIGURE && id !in layout.retainedAndroidWidgetIds()) {
+            deleteHostId(id)
+        }
+        error = message
+    }
+
+    private fun deleteHostId(id: Int) {
+        runCatching { host.delete(id) }
+            .onFailure { Log.w("ShamboWidgets", "Could not release widget ID", it) }
     }
 
     private fun persist(next: WidgetLayout): Boolean {
@@ -217,4 +234,8 @@ internal class HomeWidgetController(context: Context) {
 
     private fun resultMatches(intent: Intent?, id: Int): Boolean =
         intent == null || intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id) == id
+
+    private companion object {
+        const val WIDGET_LISTENER_ERROR = "Android could not refresh hosted widgets."
+    }
 }

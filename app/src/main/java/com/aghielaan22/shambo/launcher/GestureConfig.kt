@@ -44,12 +44,12 @@ internal object Gestures {
     fun load(context: Context) {
         if (loaded) return
         loaded = true
-        val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val saved = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).all
         val defaults = GestureConfig()
         config = GestureConfig(
-            doubleTapHome = GestureAction.fromName(prefs.getString(DOUBLE_TAP, null), defaults.doubleTapHome),
-            swipeDownHeader = GestureAction.fromName(prefs.getString(SWIPE_DOWN, null), defaults.swipeDownHeader),
-            swipeUpDock = GestureAction.fromName(prefs.getString(SWIPE_UP, null), defaults.swipeUpDock)
+            doubleTapHome = GestureAction.fromName(saved[DOUBLE_TAP] as? String, defaults.doubleTapHome),
+            swipeDownHeader = GestureAction.fromName(saved[SWIPE_DOWN] as? String, defaults.swipeDownHeader),
+            swipeUpDock = GestureAction.fromName(saved[SWIPE_UP] as? String, defaults.swipeUpDock)
         )
     }
 

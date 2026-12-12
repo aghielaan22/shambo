@@ -1,15 +1,32 @@
 package com.aghielaan22.shambo.apps
 
+import java.text.Normalizer
+
+private val latinAccents = Regex("([A-Za-z])\\p{M}+")
+private val labelSeparators = Regex("[\\p{P}\\p{Z}\\s]+")
+
+private fun String.appSearchKey(): String {
+    val decomposed = Normalizer.normalize(this, Normalizer.Form.NFD)
+    val compact = decomposed.replace(latinAccents, "$1").replace(labelSeparators, "")
+    return Normalizer.normalize(compact, Normalizer.Form.NFC)
+}
+
 internal data class LauncherApp(
     val label: String,
     val packageName: String,
     val activityName: String
 ) {
     val component = "$packageName/$activityName"
+    private val searchKey by lazy { label.appSearchKey() }
 
-    fun matches(query: String): Boolean =
-        label.contains(query, ignoreCase = true) ||
+    fun matches(query: String): Boolean {
+        if (label.contains(query, ignoreCase = true) ||
             component.contains(query, ignoreCase = true)
+        ) return true
+
+        val queryKey = query.appSearchKey()
+        return queryKey.isNotEmpty() && searchKey.contains(queryKey, ignoreCase = true)
+    }
 }
 
 internal sealed interface AppCatalog {

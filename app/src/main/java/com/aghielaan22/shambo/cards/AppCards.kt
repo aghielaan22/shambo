@@ -40,70 +40,11 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun AppCardContent(kind: AppCardKind, palette: TerminalPalette) {
-    Text(kind.title, style = MaterialTheme.typography.titleMedium, color = palette.primary)
     when (kind) {
-        AppCardKind.LABEL -> LabelCard(palette)
-        AppCardKind.ZARCHIVER -> ArchiveCard(palette)
-    }
-}
-
-@Composable
-private fun LabelCard(palette: TerminalPalette) {
-    val context = LocalContext.current
-    val owner = LocalLifecycleOwner.current
-    val launchIntent = rememberLaunchIntent(context, listOf(LABEL_PACKAGE))
-    var message by remember { mutableStateOf<String?>(null) }
-    if (launchIntent == null) {
-        Text("Install LAbel to use this card.", color = palette.muted)
-        return
-    }
-
-    val playback by produceState<LabelMedia>(LabelMedia.Loading, context, owner) {
-        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            labelMedia(context).collect { value = it }
-        }
-    }
-    when (val player = playback) {
-        LabelMedia.Loading -> Text("Checking playback…", color = palette.muted)
-        LabelMedia.AccessRequired -> {
-            Text("Enable SHAMBO in Android’s Notification access to show and control LAbel playback.", color = palette.secondary)
-            OutlinedButton(onClick = {
-                message = if (context.tryOpen(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) null
-                else "Open Notification access in Android Settings."
-            }) { Text("Notification access") }
-        }
-        LabelMedia.Idle -> Text("Start playing something in LAbel.", color = palette.muted)
-        LabelMedia.Unavailable -> Text("Playback status is unavailable.", color = palette.muted)
-        is LabelMedia.Active -> LabelControls(player, palette) { action ->
-            message = if (action.send(player)) null else "LAbel could not accept that action."
-        }
-    }
-    TextButton(onClick = {
-        message = if (context.tryOpen(launchIntent)) null else "Could not open LAbel."
-    }) { Text("Open LAbel") }
-    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-}
-
-@Composable
-private fun LabelControls(player: LabelMedia.Active, palette: TerminalPalette, send: (PlaybackAction) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        player.artwork?.let { art ->
-            Image(
-                remember(art) { art.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp))
-            )
-        }
-        Column(Modifier.weight(1f)) {
-            Text(player.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (player.artist.isNotBlank()) Text(player.artist, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-    val playAction = if (player.playing) PlaybackAction.PAUSE else PlaybackAction.PLAY
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        val available = listOf(PlaybackAction.PREVIOUS to "Previous", playAction to if (player.playing) "Pause" else "Play",
-            PlaybackAction.NEXT to "Next")
-        available.filter { (action, _) -> action.supported(player.actions) }.forEach { (action, label) ->
-            OutlinedButton(onClick = { send(action) }) { Text(label) }
+        AppCardKind.LABEL -> LabelWidget(palette)
+        AppCardKind.ZARCHIVER -> {
+            Text(kind.title, style = MaterialTheme.typography.titleMedium, color = palette.primary)
+            ArchiveCard(palette)
         }
     }
 }
@@ -144,7 +85,7 @@ private fun ArchiveCard(palette: TerminalPalette) {
 }
 
 @Composable
-private fun rememberLaunchIntent(context: Context, packages: List<String>): Intent? {
+internal fun rememberLaunchIntent(context: Context, packages: List<String>): Intent? {
     val owner = LocalLifecycleOwner.current
     val intent by produceState(context.appLaunchIntent(packages), context, packages, owner) {
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {

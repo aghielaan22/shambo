@@ -120,9 +120,10 @@ private fun LauncherDashboard(
     var folderRequest by remember { mutableStateOf<FolderRequest?>(null) }
     var appNotice by remember { mutableStateOf<String?>(null) }
     val catalog = model.catalog
-    val favorites = remember(catalog, model.dockFavorites) {
+    val dockFavorites = model.dockFavorites(workspaceData)
+    val favorites = remember(catalog, dockFavorites) {
         val installed = (catalog as? AppCatalog.Ready)?.apps.orEmpty().associateBy { it.component }
-        model.dockFavorites.mapNotNull(installed::get)
+        dockFavorites.mapNotNull(installed::get)
     }
     val homeScroll = rememberScrollState()
     val featuresScroll = rememberScrollState()
@@ -140,7 +141,11 @@ private fun LauncherDashboard(
     }
     val launcherHandlesBack = model.overlay == null && !pickerOpen && folderRequest == null && appOptions == null
     BackHandler(enabled = launcherHandlesBack && (!home || editingHome || defaultHome)) {
-        if (home && editingHome) editingHome = false else model.returnHome()
+        when {
+            home && editingHome -> editingHome = false
+            model.activePanel == LauncherPanel.APPS && model.appSearchQuery.isNotEmpty() -> model.clearAppSearch()
+            else -> model.returnHome()
+        }
     }
     val dock: @Composable () -> Unit = {
         if (home && !editingHome) {
@@ -165,7 +170,9 @@ private fun LauncherDashboard(
                 appNotice = null
                 if (it == LauncherPanel.HOME) model.returnHome() else model.selectPanel(it)
             }, onAppearance = model::openAppearance, onDeck = model::openDeck,
-                onSwipeDown = { appNotice = model.runGesture(Gestures.config.swipeDownHeader) })
+                onSwipeDown = {
+                    if (!editingHome) appNotice = model.runGesture(Gestures.config.swipeDownHeader)
+                })
             if (appearance.dockOnTop) dock()
             if (home) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = gutter)) {
@@ -190,6 +197,16 @@ private fun LauncherDashboard(
                                 .padding(top = appearance.sectionGap.dp, bottom = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(appearance.sectionGap.dp)
                         ) {
+                            val active = workspaceData?.active
+                            if (editingHome && active != null) {
+                                WorkspaceHomeSettings(
+                                    active, palette,
+                                    onWorkspaceDock = { model.setWorkspaceDock(active.id, it) },
+                                    onSharedPins = { enabled ->
+                                        model.features.updateWorkspaceHome(active.id) { it.copy(includeSharedPins = enabled) }
+                                    }
+                                )
+                            }
                             HomePanel(
                                 palette, model::loadHomeReadings, workspaceData, model.features, runCommand, editingHome,
                                 folders = {
@@ -257,7 +274,7 @@ private fun LauncherDashboard(
     }
     appOptions?.let { app ->
         AppActionsDialog(
-            app, app.component in model.dockFavorites, model.appShortcuts,
+            app, app.component in dockFavorites, model.appShortcuts,
             onClose = { appOptions = null },
             onAddToFolder = { entry ->
                 appOptions = null
@@ -269,7 +286,7 @@ private fun LauncherDashboard(
             },
             onToggleDock = {
                 appOptions = null
-                appNotice = model.toggleDockFavorite(app)
+                model.toggleDockFavorite(app) { appNotice = it }
             },
             onDefaultHomeSettings = {
                 appOptions = null

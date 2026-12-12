@@ -25,10 +25,11 @@ internal class AppearanceStore(private val context: Context) {
     val hasWallpaper: Boolean get() = wallpaper.baseFile.exists()
 
     fun read(): Appearance {
-        val legacy = preferences.getInt("theme_index", 0)
+        val saved = preferences.all
+        val legacy = saved["theme_index"] as? Int ?: 0
         val profile = ThemeProfile.entries.firstOrNull { it.preferenceValue == legacy } ?: ThemeProfile.GREEN
         val defaults = Appearance(palette = profile)
-        val appearance = preferences.getString("appearance_v1", null) ?: return defaults
+        val appearance = saved["appearance_v1"] as? String ?: return defaults
         return try {
             AppearanceCodec.decode(appearance, defaults)
         } catch (_: JSONException) {

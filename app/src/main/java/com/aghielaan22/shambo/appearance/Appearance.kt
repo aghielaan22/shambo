@@ -35,7 +35,7 @@ internal enum class Typeface(override val label: String, val family: FontFamily)
 
 internal enum class HomeSection(override val label: String) : AppearanceOption {
     FOLDERS("Folders"), CLOCK("Clock"), WIDGETS("Widgets"), READINGS("System readings"),
-    RESUME("Resume workspace"), PINS("Pinned actions"), COMMANDS("Quick commands")
+    RESUME("Today"), PINS("Pinned actions"), COMMANDS("Quick commands")
 }
 
 internal enum class DockStyle(override val label: String) : AppearanceOption {

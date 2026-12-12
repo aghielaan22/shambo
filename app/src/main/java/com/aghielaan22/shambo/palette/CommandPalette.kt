@@ -46,6 +46,7 @@ import com.aghielaan22.shambo.apps.AppCatalog
 import com.aghielaan22.shambo.apps.AppRow
 import com.aghielaan22.shambo.apps.LauncherApp
 import com.aghielaan22.shambo.features.SavedItem
+import com.aghielaan22.shambo.features.Workspace
 import com.aghielaan22.shambo.features.matches
 import com.aghielaan22.shambo.launcher.CommandDisposition
 import com.aghielaan22.shambo.ui.components.terminalFieldColors
@@ -58,10 +59,14 @@ internal fun CommandPalette(
     commandOutput: String,
     requestInputFocus: Boolean,
     savedItems: List<SavedItem>,
+    workspaces: List<Workspace>,
+    dockFavorites: List<String>,
     onOpenItem: (String) -> Unit,
     onPin: (String, String, (String) -> Unit) -> Unit,
     loadIcon: suspend (LauncherApp) -> Bitmap?,
     onOpenApp: (LauncherApp) -> String?,
+    onToggleDock: (LauncherApp, (String) -> Unit) -> Unit,
+    onMoveItem: (String, String, (String) -> Unit) -> Unit,
     onRunCommand: (String) -> CommandDisposition,
     onRetryCatalog: () -> Unit,
     onDismiss: () -> Unit
@@ -69,6 +74,8 @@ internal fun CommandPalette(
     var input by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var showCommandOutput by rememberSaveable { mutableStateOf(false) }
     var launchError by rememberSaveable { mutableStateOf<String?>(null) }
+    var appOptions by rememberSaveable { mutableStateOf<String?>(null) }
+    var itemOptions by rememberSaveable { mutableStateOf<String?>(null) }
     val results = remember(input.text, catalog) { PaletteSearch.find(input.text, catalog) }
     val saved = remember(input.text, savedItems) {
         val query = input.text.trim()
@@ -197,17 +204,30 @@ internal fun CommandPalette(
 
             if (results.apps.isNotEmpty()) item(key = "app-heading") { SectionLabel("Apps", palette) }
             items(results.apps, key = { "app:${it.component}" }) { app ->
-                AppRow(app, palette, loadIcon, onPin = {
-                    onPin(app.label, "open ${app.component}") { launchError = it }
+                AppRow(app, palette, loadIcon, longClickLabel = "App actions", onPin = {
+                    keyboard?.hide()
+                    appOptions = app.component
                 }) { choose(PaletteAction.App(app)) }
             }
 
             if (saved.isNotEmpty()) item(key = "saved-heading") { SectionLabel("Saved items", palette) }
             items(saved, key = { "saved:${it.id}" }) { entry ->
-                TextButton(onClick = {
-                    onOpenItem(entry.id)
-                    onDismiss()
-                }) { Text("${entry.title}${entry.category.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}") }
+                Text(
+                    text = "${entry.title}${entry.category.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}",
+                    color = palette.text,
+                    modifier = Modifier.fillMaxWidth().combinedClickable(
+                        role = Role.Button,
+                        onLongClickLabel = "Move saved item",
+                        onLongClick = {
+                            keyboard?.hide()
+                            itemOptions = entry.id
+                        },
+                        onClick = {
+                            onOpenItem(entry.id)
+                            onDismiss()
+                        }
+                    ).heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 12.dp)
+                )
             }
 
             if (results.commands.isNotEmpty()) {
@@ -221,6 +241,32 @@ internal fun CommandPalette(
                 CommandRow(command, palette, onLongClick) { choose(action) }
             }
         }
+    }
+    (catalog as? AppCatalog.Ready)?.apps?.firstOrNull { it.component == appOptions }?.let { app ->
+        SearchAppActions(
+            app = app,
+            inDock = app.component in dockFavorites,
+            onClose = { appOptions = null },
+            onDock = {
+                appOptions = null
+                onToggleDock(app) { launchError = it }
+            },
+            onPin = {
+                appOptions = null
+                onPin(app.label, "open ${app.component}") { launchError = it }
+            }
+        )
+    }
+    savedItems.firstOrNull { it.id == itemOptions }?.let { item ->
+        MoveSearchItem(
+            item = item,
+            workspaces = workspaces,
+            onClose = { itemOptions = null },
+            onMove = { workspaceId ->
+                itemOptions = null
+                onMoveItem(item.id, workspaceId) { launchError = it }
+            }
+        )
     }
 }
 

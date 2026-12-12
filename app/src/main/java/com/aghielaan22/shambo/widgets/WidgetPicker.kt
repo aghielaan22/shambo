@@ -70,6 +70,7 @@ internal fun WidgetPicker(
                 value = query, onValueChange = { query = it }, singleLine = true,
                 label = { Text("Search installed widgets") }, modifier = Modifier.fillMaxWidth()
             )
+            val setupPending = widgets.layout.pending != null
             val result = catalog
             val providers = result?.getOrNull().orEmpty()
             val matches = providers.filter { it.appName.contains(query.trim(), true) || it.label.contains(query.trim(), true) }
@@ -100,6 +101,10 @@ internal fun WidgetPicker(
                 }
                 item {
                     Text("Android widgets", style = MaterialTheme.typography.titleSmall, color = palette.primary)
+                    if (setupPending) {
+                        Text("A widget setup is still open.")
+                        TextButton(onClick = widgets::cancelPendingSetup) { Text("Cancel widget setup") }
+                    }
                 }
                 when {
                     result == null -> item { Text("Finding installed widgets…") }
@@ -110,7 +115,8 @@ internal fun WidgetPicker(
                     items(matches, key = { it.key }) { provider ->
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 66.dp)
-                                .clickable(role = Role.Button, onClickLabel = "Add widget", onClick = { onSelect(provider) })
+                                .clickable(enabled = !setupPending, role = Role.Button,
+                                    onClickLabel = "Add widget", onClick = { onSelect(provider) })
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)

@@ -27,16 +27,23 @@ class MainActivity : ComponentActivity() {
     private var cameraFile: File? = null
     private var widgetPreDraw: OneShotPreDrawListener? = null
     private var widgetsListening = false
+    private var widgetStartAttempts = 0
+    private var hasResumed = false
     private var widgetRestorePending = true
     private var recreated = false
 
-    private val startWidgets = Runnable {
+    private val startWidgets = Runnable(::startWidgetHost)
+
+    private fun startWidgetHost() {
         if (widgetRestorePending) {
             launcher.homeWidgets.restore(wasRecreated = recreated)
             widgetRestorePending = false
         }
-        launcher.homeWidgets.startListening()
-        widgetsListening = true
+        widgetsListening = launcher.homeWidgets.startListening()
+        widgetStartAttempts++
+        if (!widgetsListening && widgetStartAttempts == 1) {
+            window.decorView.postDelayed(startWidgets, 750L)
+        }
     }
 
     private val takePicture = registerForActivityResult(GrantingTakePicture()) { saved ->
@@ -117,12 +124,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        widgetStartAttempts = 0
         val decor = window.decorView
         // Give Home a frame before synchronous calls into the Android widget service.
         widgetPreDraw = decor.doOnPreDraw {
             widgetPreDraw = null
             decor.post(startWidgets)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (hasResumed) launcher.refreshAppsOnForeground()
+        hasResumed = true
     }
 
     override fun onStop() {

@@ -19,6 +19,15 @@ class ConsoleRegressionTest {
     }
 
     @Test
+    fun openAcceptsCompactAppNames() {
+        val wallet = LauncherApp("Touch ’n Go eWallet", "com.example.wallet", "WalletActivity")
+        assertEquals(
+            TerminalCommandResult.Launch(wallet),
+            execute("open touchngo", AppCatalog.Ready(listOf(wallet)))
+        )
+    }
+
+    @Test
     fun ambiguousAppLabelsProduceRunnableComponentSuggestions() {
         val message = execute("open Camera") as TerminalCommandResult.Message
         val suggestions = TerminalCommandEngine.suggestions("open Cam", catalog)

@@ -2,6 +2,7 @@ package com.aghielaan22.shambo.console
 
 import com.aghielaan22.shambo.apps.AppCatalog
 import com.aghielaan22.shambo.apps.LauncherApp
+import com.aghielaan22.shambo.apps.resolveSavedComponent
 import com.aghielaan22.shambo.features.FeatureRequest
 import com.aghielaan22.shambo.launcher.LauncherPanel
 import com.aghielaan22.shambo.launcher.ThemeProfile
@@ -179,7 +180,7 @@ internal object TerminalCommandEngine {
     }
 
     private fun findApps(argument: String, apps: List<LauncherApp>): List<LauncherApp> {
-        apps.firstOrNull { it.component == argument }?.let { return listOf(it) }
+        apps.resolveSavedComponent(argument)?.let { return listOf(it) }
         val exact = apps.filter {
             it.label.equals(argument, ignoreCase = true) ||
                 it.packageName.equals(argument, ignoreCase = true) ||

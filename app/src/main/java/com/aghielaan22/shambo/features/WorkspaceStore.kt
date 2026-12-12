@@ -2,6 +2,7 @@ package com.aghielaan22.shambo.features
 
 import android.content.Context
 import android.util.AtomicFile
+import com.aghielaan22.shambo.launcher.DOCK_FAVORITES_LIMIT
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -131,11 +132,26 @@ internal class WorkspaceStore private constructor(context: Context) {
     }
 }
 
-private object WorkspaceJson {
+internal object WorkspaceJson {
     fun decode(value: String): WorkspaceData {
         val json = JSONObject(value)
         return WorkspaceData(
-            spaces = json.objects("spaces") { Workspace(getString("id"), getString("name"), optString("next"), optString("nextItem")) },
+            spaces = json.objects("spaces") {
+                val home = optJSONObject("home")
+                Workspace(
+                    id = getString("id"),
+                    name = getString("name"),
+                    next = optString("next"),
+                    nextItemId = optString("nextItem"),
+                    home = if (home == null) WorkspaceHomeProfile() else WorkspaceHomeProfile(
+                        useWorkspaceDock = home.optBoolean("workspaceDock"),
+                        dockFavorites = home.optJSONArray("dock")?.let {
+                            home.strings("dock").filter(String::isNotBlank).take(DOCK_FAVORITES_LIMIT)
+                        },
+                        includeSharedPins = home.optBoolean("sharedPins", true)
+                    )
+                )
+            },
             items = json.objects("items") {
                 SavedItem(
                     id = getString("id"), kind = ItemKind.valueOf(getString("kind")), title = getString("title"),
@@ -158,7 +174,12 @@ private object WorkspaceJson {
 
     fun encode(data: WorkspaceData): String = JSONObject()
         .put("spaces", JSONArray(data.spaces.map {
+            val home = JSONObject()
+                .put("workspaceDock", it.home.useWorkspaceDock)
+                .put("sharedPins", it.home.includeSharedPins)
+                .put("dock", it.home.dockFavorites?.let { favorites -> JSONArray(favorites) } ?: JSONObject.NULL)
             JSONObject().put("id", it.id).put("name", it.name).put("next", it.next).put("nextItem", it.nextItemId)
+                .put("home", home)
         }))
         .put("items", JSONArray(data.items.map {
             JSONObject().put("id", it.id).put("kind", it.kind.name).put("title", it.title).put("body", it.body)

@@ -6,7 +6,7 @@
 
 **An Android launcher with a command palette and everyday tools.**
 
-![Version](https://img.shields.io/badge/version-v0.0.1--alpha-6b79ff)
+![Version](https://img.shields.io/badge/version-v0.0.1--beta-6b79ff)
 ![Android](https://img.shields.io/badge/Android-8%2B-3ddc84)
 ![UI](https://img.shields.io/badge/UI-Jetpack%20Compose-4285f4)
 
@@ -27,11 +27,11 @@ SHAMBO starts with a simple idea. Your Home screen should put the things you rea
 | **Workspaces** | Keep notes, links, captures, and pinned actions together. Recipes can switch workspaces, set your next action, and start a timer. |
 | **Briefing and focus** | Review due reminders, run a focus timer, and optionally see updates from selected apps. |
 | **Control Deck** | Open Android controls, view live system information, and switch workspaces. |
-| **Appearance and widgets** | Customize the clock, glass, fonts, wallpaper, and Home layout. Add Android widgets and stack cards by workspace. LAbel and ZArchiver cards integrate with those apps when installed. |
+| **Appearance and widgets** | Customize the clock, glass, fonts, wallpaper, and Home layout. Add Android widgets and stack cards by workspace. LAbel and ZArchiver cards integrate with those apps when installed. The LAbel card has four layouts (Card, Poster, Vinyl, Mini), takes its colors from the album art, supports seeking, and can be restyled with **Customize** while editing Home. |
 
 ## Get started
 
-1. On GitHub, open the repository's **Releases** page and choose the **v0.0.1-alpha** prerelease. Download the APK for your device.
+1. On GitHub, open the repository's **Releases** page and choose the **v0.0.1-beta** prerelease. Download **SHAMBO-v0.0.1-beta.apk** from Assets.
 2. Open the APK on Android. Approve installation from the app you used to open it if Android prompts you.
 3. Open SHAMBO and choose **Features → Launcher settings → Set as default Home** when you're ready to make it your launcher.
 
@@ -60,16 +60,19 @@ From PowerShell:
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
 ```
 
-Use `./gradlew` with the same tasks on macOS or Linux. See the [publishing guide](PUBLISHING.md) for signed APKs and the alpha checklist.
+Use `./gradlew` with the same tasks on macOS or Linux. See the [publishing guide](PUBLISHING.md) for signed APKs and the daily-use beta checklist.
 
 ## Permissions and data
 
-Big Brother opens the system camera or image picker. It reads text, suggests tags, and scans codes on the device. Saved captures and the Money ledger use app storage. Notification access is optional and is used by Briefing and the LAbel playback card. When you confirm a Handoff action, SHAMBO passes the relevant details to the chosen Android app.
+Big Brother opens the system camera or image picker. It reads text, suggests tags, and scans codes on the device. Saved captures and the Money ledger use app storage. Notification access is optional and is used by Briefing and the LAbel playback card. When you confirm a Handoff action, SHAMBO passes the relevant details to the chosen Android app. Backup and restore (**Features → Launcher settings**) writes folders, dock, appearance, workspaces, Money, and widget cards to a zip file you choose, with an option to include capture photos. The file stays where you save it.
+
+## Startup performance
+
+SHAMBO ships a Baseline Profile so Android can precompile the code Home uses when it starts. To refresh it, connect a phone running Android 13 or newer with USB debugging on and run `.\gradlew.bat :app:generateReleaseBaselineProfile`. The profile lands in `app/src/release/generated/baselineProfiles/`. To compare cold start with and without it, run `.\gradlew.bat :baselineprofile:connectedBenchmarkAndroidTest`. Benchmark builds install as `com.aghielaan22.shambo.benchmark`, so they never replace your installed SHAMBO.
 
 ## Roadmap
 
-- **Next:** Repeatable release smoke tests for Home and Back, upgrades, widget setup, and camera permissions.
-- **Then:** Backup and restore for folders, favorites, appearance, workspaces, and the Money ledger, with an explicit choice about including capture images.
-- **After that:** Favorite and reorder Features shortcuts, improve TalkBack and large-text layouts, and measure Home startup and scrolling on lower-end phones.
+- **Current:** Daily-use beta checks for Home navigation, upgrades, backup restore, and widget setup.
+- **Then:** Favorite and reorder Features shortcuts, improve TalkBack and large-text layouts, and measure Home scrolling on lower-end phones.
 
 Report issues through the repository's **Issues** tab. Include the SHAMBO version, Android version, device, and steps to reproduce. Use sample data when sharing logs or screenshots.

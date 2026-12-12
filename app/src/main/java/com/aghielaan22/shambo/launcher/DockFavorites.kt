@@ -29,10 +29,22 @@ import com.aghielaan22.shambo.ui.theme.TerminalPalette
 
 internal const val DOCK_FAVORITES_LIMIT = 4
 
+internal fun toggleDockComponent(
+    favorites: List<String>,
+    component: String,
+    installed: Set<String>?
+): List<String>? {
+    if (component in favorites) return favorites - component
+    val available = if (favorites.size >= DOCK_FAVORITES_LIMIT && installed != null) {
+        favorites.filter { it in installed }
+    } else favorites
+    return if (available.size < DOCK_FAVORITES_LIMIT) available + component else null
+}
+
 internal class DockFavoritesStore(context: Context) {
     private val preferences = context.getSharedPreferences("home_dock", Context.MODE_PRIVATE)
 
-    fun read(): List<String> = preferences.getString("favorites", "").orEmpty()
+    fun read(): List<String> = (preferences.all["favorites"] as? String).orEmpty()
         .lineSequence().filter(String::isNotBlank).distinct().take(DOCK_FAVORITES_LIMIT).toList()
 
     fun write(favorites: List<String>) {

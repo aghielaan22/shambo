@@ -61,6 +61,11 @@ internal data class WidgetLayout(
     val placements: Map<String, WidgetPlacement> = emptyMap(),
     val stacks: Map<String, List<String>> = emptyMap()
 ) {
+    fun retainedAndroidWidgetIds(): Set<Int> = buildSet {
+        widgets.filterIsInstance<HomeWidget.Android>().forEach { add(it.id) }
+        pending?.let { add(it.widget.id) }
+    }
+
     fun placement(key: String): WidgetPlacement = placements[key] ?: WidgetPlacement.Home
 
     fun place(key: String, destination: WidgetPlacement): WidgetLayout {

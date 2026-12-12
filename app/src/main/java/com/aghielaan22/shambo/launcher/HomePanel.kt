@@ -22,9 +22,9 @@ import androidx.compose.ui.unit.dp
 import com.aghielaan22.shambo.appearance.HomeSection
 import com.aghielaan22.shambo.appearance.LocalAppearance
 import com.aghielaan22.shambo.features.FeatureController
-import com.aghielaan22.shambo.features.ItemKind
 import com.aghielaan22.shambo.features.SavedItem
 import com.aghielaan22.shambo.features.WorkspaceData
+import com.aghielaan22.shambo.features.homePins
 import com.aghielaan22.shambo.system.SystemSnapshot
 import com.aghielaan22.shambo.ui.components.TerminalCard
 import com.aghielaan22.shambo.ui.theme.TerminalPalette
@@ -41,25 +41,17 @@ internal fun HomePanel(
     widgets: @Composable () -> Unit
 ) {
     val a = LocalAppearance.current
-    val active = workspaceData?.active
     Column(verticalArrangement = Arrangement.spacedBy(a.sectionGap.dp)) {
         a.order.filter { it !in a.hidden || editing && (it == HomeSection.WIDGETS || it == HomeSection.FOLDERS) }.forEach { section ->
             key(section) {
                 when (section) {
                     HomeSection.CLOCK -> HomeClock(palette)
                     HomeSection.READINGS -> HomeReadings(palette, loadSystem)
-                    HomeSection.RESUME -> if (active != null) {
-                        TerminalCard("Current workspace", palette) {
-                            Text(active.name, style = MaterialTheme.typography.titleMedium)
-                            if (active.next.isNotBlank()) Text(active.next)
-                            OutlinedButton(onClick = { onCommand("resume") }) { Text("Resume") }
-                        }
+                    HomeSection.RESUME -> if (workspaceData != null) {
+                        TodayCard(palette, workspaceData, controller, onCommand)
                     }
                     HomeSection.PINS -> {
-                        val pins = workspaceData?.items.orEmpty().filter {
-                            it.kind == ItemKind.ACTION && (it.workspaceId.isBlank() || it.workspaceId == active?.id)
-                        }
-                        HomePins(pins, palette, controller, onCommand)
+                        HomePins(workspaceData?.homePins().orEmpty(), palette, controller, onCommand)
                     }
                     HomeSection.COMMANDS -> HomeCommands(palette, onCommand)
                     HomeSection.WIDGETS -> widgets()

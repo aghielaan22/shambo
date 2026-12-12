@@ -2,26 +2,33 @@ package com.aghielaan22.shambo.launcher
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aghielaan22.shambo.appearance.Appearance
 import com.aghielaan22.shambo.appearance.AppearanceStore
 import com.aghielaan22.shambo.appearance.BackdropStyle
+import com.aghielaan22.shambo.appearance.colors
 import com.aghielaan22.shambo.appearance.HomeSection
 import com.aghielaan22.shambo.appearance.Typeface
 import com.aghielaan22.shambo.apps.AndroidAppsRepository
 import com.aghielaan22.shambo.apps.AppCatalog
+import com.aghielaan22.shambo.apps.AppCatalogRefresh
 import com.aghielaan22.shambo.apps.AppLaunchResult
 import com.aghielaan22.shambo.apps.AppShortcuts
+import com.aghielaan22.shambo.apps.IconPreferences
 import com.aghielaan22.shambo.apps.LauncherApp
+import com.aghielaan22.shambo.apps.resolveSavedComponent
 import com.aghielaan22.shambo.console.ConsoleState
 import com.aghielaan22.shambo.console.TerminalCommandEngine
 import com.aghielaan22.shambo.console.TerminalCommandResult
 import com.aghielaan22.shambo.features.FeatureController
+import com.aghielaan22.shambo.features.WorkspaceData
 import com.aghielaan22.shambo.folders.FolderController
 import com.aghielaan22.shambo.folders.FolderEntry
 import com.aghielaan22.shambo.system.AndroidDeviceRepository
@@ -47,7 +54,7 @@ internal class LauncherViewModel(application: Application) : AndroidViewModel(ap
     private val dockStore = DockFavoritesStore(application)
     val appearanceStore = AppearanceStore(application)
     val homeWidgets = HomeWidgetController(application)
-    private var scanJob: Job? = null
+    private var lastAppScanAt: Long? = null
     private var consoleJob: Job? = null
 
     var appearance by mutableStateOf(appearanceStore.read())
@@ -77,7 +84,7 @@ internal class LauncherViewModel(application: Application) : AndroidViewModel(ap
         appearanceOpen = false
         overlay = null
         selectPanel(LauncherPanel.HOME)
-        appLaunchError = null
+        clearAppSearch()
         homeReset++
     }
 
@@ -93,46 +100,88 @@ internal class LauncherViewModel(application: Application) : AndroidViewModel(ap
     var appLaunchError by mutableStateOf<String?>(null)
         private set
 
-    var dockFavorites by mutableStateOf(dockStore.read())
-        private set
+    private var sharedDockFavorites by mutableStateOf(dockStore.read())
 
-    fun toggleDockFavorite(app: LauncherApp): String {
-        val added = app.component !in dockFavorites
-        val installed = (catalog as? AppCatalog.Ready)?.apps
-        val available = if (added && dockFavorites.size >= DOCK_FAVORITES_LIMIT && installed != null) {
-            val components = installed.mapTo(mutableSetOf()) { it.component }
-            dockFavorites.filter { it in components }
-        } else dockFavorites
-        if (added && available.size >= DOCK_FAVORITES_LIMIT) {
-            return "Dock is full. Hold an app in the dock to remove it."
+    fun dockFavorites(data: WorkspaceData?): List<String> {
+        val favorites = data?.active?.home?.takeIf { it.useWorkspaceDock }?.dockFavorites ?: sharedDockFavorites
+        return favorites.resolveDockComponents((catalog as? AppCatalog.Ready)?.apps)
+    }
+
+    private fun List<String>.resolveDockComponents(installed: List<LauncherApp>?): List<String> =
+        if (installed == null) this else map { installed.resolveSavedComponent(it)?.component ?: it }.distinct()
+
+    fun setWorkspaceDock(workspaceId: String, enabled: Boolean) {
+        val shared = sharedDockFavorites
+        features.updateWorkspaceHome(workspaceId) { profile ->
+            profile.copy(
+                useWorkspaceDock = enabled,
+                dockFavorites = profile.dockFavorites ?: shared.takeIf { enabled }
+            )
         }
-        dockFavorites = if (added) available + app.component else available - app.component
-        dockStore.write(dockFavorites)
-        return if (added) "${app.label} added to dock." else "${app.label} removed from dock."
+    }
+
+    fun toggleDockFavorite(app: LauncherApp, feedback: (String) -> Unit) {
+        val workspace = features.data.value?.active?.takeIf { it.home.useWorkspaceDock }
+        val apps = (catalog as? AppCatalog.Ready)?.apps
+        val installed = apps?.mapTo(mutableSetOf()) { it.component }
+        val shared = sharedDockFavorites.resolveDockComponents(apps)
+        val full = "Dock is full. Hold an app in the dock to remove it."
+
+        fun message(next: List<String>): String =
+            if (app.component in next) "${app.label} added to dock." else "${app.label} removed from dock."
+
+        if (workspace == null) {
+            val next = toggleDockComponent(shared, app.component, installed)
+            if (next == null) {
+                feedback(full)
+                return
+            }
+            dockStore.write(next)
+            sharedDockFavorites = next
+            feedback(message(next))
+            return
+        }
+
+        var result = full
+        features.updateWorkspaceHome(workspace.id, onFailure = feedback, onSaved = { feedback(result) }) { profile ->
+            val current = profile.dockFavorites?.resolveDockComponents(apps) ?: shared
+            val next = toggleDockComponent(current, app.component, installed)
+            if (next == null) profile else {
+                result = message(next)
+                profile.copy(dockFavorites = next)
+            }
+        }
     }
 
     var console by mutableStateOf(ConsoleState())
         private set
 
+    private val appCatalogRefresh = AppCatalogRefresh(viewModelScope) {
+        if (catalog !is AppCatalog.Ready) catalog = AppCatalog.Loading
+        val updated = appsRepository.loadCatalog()
+        if (updated is AppCatalog.Ready || catalog !is AppCatalog.Ready) catalog = updated
+        lastAppScanAt = SystemClock.elapsedRealtime()
+    }
+
     init {
         Gestures.load(application)
+        IconPreferences.load(application)
         scanApps()
         viewModelScope.launch {
             appsRepository.catalogChanges().collectLatest {
                 // Package installs and updates can dispatch several callbacks in one batch.
                 delay(250)
-                scanJob?.cancel()
                 scanApps()
             }
         }
     }
 
-    fun scanApps() {
-        if (scanJob?.isActive == true) return
-        if (catalog !is AppCatalog.Ready) catalog = AppCatalog.Loading
-        scanJob = viewModelScope.launch {
-            val updated = appsRepository.loadCatalog()
-            if (updated is AppCatalog.Ready || catalog !is AppCatalog.Ready) catalog = updated
+    fun scanApps() = appCatalogRefresh.request()
+
+    fun refreshAppsOnForeground() {
+        val lastScan = lastAppScanAt ?: return
+        if (catalog is AppCatalog.Failed || SystemClock.elapsedRealtime() - lastScan >= 30_000L) {
+            scanApps()
         }
     }
 
@@ -146,6 +195,11 @@ internal class LauncherViewModel(application: Application) : AndroidViewModel(ap
 
     fun searchApps(query: String) {
         appSearchQuery = query
+    }
+
+    fun clearAppSearch() {
+        appSearchQuery = ""
+        appLaunchError = null
     }
 
     fun openAppearance() {
@@ -296,7 +350,7 @@ internal class LauncherViewModel(application: Application) : AndroidViewModel(ap
         return CommandDisposition.SHOW_OUTPUT
     }
 
-    suspend fun loadAppIcon(app: LauncherApp) = appsRepository.loadIcon(app)
+    suspend fun loadAppIcon(app: LauncherApp) = appsRepository.loadIcon(app, appearance.colors().primary.toArgb())
 
     suspend fun loadSystem() = deviceRepository.loadSystem()
 
@@ -313,7 +367,7 @@ internal class LauncherViewModel(application: Application) : AndroidViewModel(ap
     fun openFolderEntry(entry: FolderEntry): String? = when (entry) {
         is FolderEntry.App -> {
             val installed = (catalog as? AppCatalog.Ready)?.apps
-            val app = installed?.firstOrNull { it.component == entry.component }
+            val app = installed?.resolveSavedComponent(entry.component)
             when {
                 app != null -> openApp(app)
                 installed == null -> "The app list is still unavailable. Try again."

@@ -9,6 +9,17 @@
         <package android:name="com.aghielaan22.label" />
         <package android:name="ru.zdevs.zarchiver" />
         <package android:name="ru.zdevs.zarchiver.pro" />
+        <package android:name="com.froxot.cuscon" />
+        <package android:name="com.froxot.cuscon.foss" />
+        <intent>
+            <action android:name="org.adw.launcher.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="com.novalauncher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.anddoes.launcher.THEME" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

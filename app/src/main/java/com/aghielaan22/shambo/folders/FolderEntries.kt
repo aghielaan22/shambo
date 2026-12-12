@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aghielaan22.shambo.apps.AppCatalog
 import com.aghielaan22.shambo.apps.LauncherApp
+import com.aghielaan22.shambo.apps.resolveSavedComponent
 import com.aghielaan22.shambo.apps.LauncherAppIcon
 import com.aghielaan22.shambo.ui.components.TerminalDivider
 import com.aghielaan22.shambo.ui.components.terminalFieldColors
@@ -52,12 +53,11 @@ internal fun FolderEntries(
     onRemove: (FolderEntry) -> Unit
 ) {
     val apps = (catalog as? AppCatalog.Ready)?.apps.orEmpty()
-    val byComponent = remember(apps) { apps.associateBy { it.component } }
     val byPackage = remember(apps) { apps.associateBy { it.packageName } }
     LazyColumn(modifier.fillMaxWidth()) {
         itemsIndexed(folder.entries, key = { _, entry -> entry.key }) { index, entry ->
             val app = when (entry) {
-                is FolderEntry.App -> byComponent[entry.component]
+                is FolderEntry.App -> apps.resolveSavedComponent(entry.component)
                 is FolderEntry.Shortcut -> byPackage[entry.action.packageName]
             }
             val title = if (entry is FolderEntry.App) app?.label ?: entry.label else entry.label
