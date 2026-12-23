@@ -22,6 +22,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,7 +90,25 @@ internal fun FeatureScreen(
         if (page is FeaturePage.BigBrother) BigBrotherModeBar(page, controller)
         key(page) {
             Column(
-                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                Modifier.fillMaxWidth()
+                    .weight(1f)
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        val fadeHeight = 20.dp.toPx().coerceAtMost(size.height * 0.25f)
+                        if (fadeHeight > 0f) {
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    1f to Color.Black,
+                                    startY = 0f,
+                                    endY = fadeHeight
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                    }
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = gutter, vertical = appearance.sectionGap.dp),
                 verticalArrangement = Arrangement.spacedBy(appearance.sectionGap.dp)
             ) {

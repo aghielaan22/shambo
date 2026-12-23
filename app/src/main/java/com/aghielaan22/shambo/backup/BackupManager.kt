@@ -15,6 +15,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
+import com.aghielaan22.shambo.unlockpet.PetStore
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -67,6 +68,10 @@ internal class BackupManager(context: Context) {
                 put("files/$archiveName", saved)
             }
 
+            runCatching { PetStore(context).exportBackupJson() }.getOrNull()?.let { petJson ->
+                put(BACKUP_UNLOCK_PET, petJson.encodeToByteArray())
+            }
+
             if (includePhotos) {
                 photoFiles().forEach { photo ->
                     zip.putNextEntry(ZipEntry("photos/${photo.nameWithoutExtension}.jpg"))
@@ -91,6 +96,7 @@ internal class BackupManager(context: Context) {
             val preferences = LinkedHashMap<String, ByteArray>()
             val files = LinkedHashMap<String, File>()
             val photos = LinkedHashMap<String, File>()
+            var unlockPetJson: String? = null
             var manifestFound = false
             var remaining = MAX_TOTAL_BYTES
             val input = context.contentResolver.openInputStream(source)
@@ -119,6 +125,11 @@ internal class BackupManager(context: Context) {
                             if (kind.archiveName.endsWith(".json")) JSONObject(staged.readText())
                             files[kind.archiveName] = staged
                         }
+                        BackupEntry.UnlockPet -> {
+                            val raw = zip.readSmall().decodeToString()
+                            JSONObject(raw)
+                            unlockPetJson = raw
+                        }
                         is BackupEntry.Photo -> {
                             val staged = File(staging, "photo_${photos.size}")
                             remaining -= zip.copyLimited(staged, remaining)
@@ -128,7 +139,7 @@ internal class BackupManager(context: Context) {
                 }
             }
             if (!manifestFound) throw IOException("This is not a SHAMBO backup.")
-            if (preferences.isEmpty() && files.isEmpty() && photos.isEmpty()) {
+            if (preferences.isEmpty() && files.isEmpty() && photos.isEmpty() && unlockPetJson == null) {
                 throw IOException("This backup is empty.")
             }
 
@@ -143,6 +154,7 @@ internal class BackupManager(context: Context) {
                 if (!staged.renameTo(target)) staged.copyTo(target, overwrite = true)
             }
             preferences.forEach { (name, bytes) -> applyPreferences(name, bytes) }
+            unlockPetJson?.let { PetStore(context).restoreBackupJson(it) }
             BackupSummary(photos.size)
         } finally {
             staging.deleteRecursively()

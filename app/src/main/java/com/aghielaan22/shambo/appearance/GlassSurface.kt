@@ -194,7 +194,9 @@ internal fun Modifier.glassSurface(
                             blurPaint?.let { native.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, it) }
                         }
                     }
-                    drawRoundRect(palette.background.copy(alpha = 1f - (1f - opacity) * (1f - a.backdropDim)), cornerRadius = corner)
+                    // Keep a readable scrim floor over bright wallpapers while still following opacity.
+                    val scrimAlpha = (1f - (1f - opacity) * (1f - a.backdropDim)).coerceAtLeast(0.42f)
+                    drawRoundRect(palette.panel.copy(alpha = scrimAlpha), cornerRadius = corner)
                     if (g.tint > 0f) drawRoundRect(palette.primary.copy(alpha = g.tint * .22f), cornerRadius = corner)
                     if (g.reflection > 0f) drawRoundRect(gloss, cornerRadius = corner)
                     if (g.rim > 0f && size.minDimension > rimWidth) {

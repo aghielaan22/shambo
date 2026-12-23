@@ -14,6 +14,7 @@ class BackupFormatTest {
         assertEquals(BackupEntry.Preferences("home_dock"), classifyEntry("prefs/home_dock.json"))
         assertEquals(BackupEntry.DataFile("money.json"), classifyEntry("files/money.json"))
         assertEquals(BackupEntry.Photo("3f2a-9b"), classifyEntry("photos/3f2a-9b.jpg"))
+        assertEquals(BackupEntry.UnlockPet, classifyEntry(BACKUP_UNLOCK_PET))
     }
 
     @Test

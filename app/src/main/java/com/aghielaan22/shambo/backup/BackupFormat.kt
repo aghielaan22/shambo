@@ -7,6 +7,7 @@ import java.util.Locale
 
 internal const val BACKUP_FORMAT = 1
 internal const val BACKUP_MANIFEST = "manifest.json"
+internal const val BACKUP_UNLOCK_PET = "files/unlock_pet.json"
 
 /**
  * Preference files saved in a backup. Keep in sync with the stores that own them:
@@ -38,6 +39,7 @@ internal sealed interface BackupEntry {
     data class Preferences(val name: String) : BackupEntry
     data class DataFile(val archiveName: String) : BackupEntry
     data class Photo(val id: String) : BackupEntry
+    data object UnlockPet : BackupEntry
 }
 
 internal fun isSafeEntryName(name: String): Boolean =
@@ -48,6 +50,7 @@ internal fun isSafeEntryName(name: String): Boolean =
 internal fun classifyEntry(name: String): BackupEntry? {
     if (!isSafeEntryName(name)) return null
     if (name == BACKUP_MANIFEST) return BackupEntry.Manifest
+    if (name == BACKUP_UNLOCK_PET) return BackupEntry.UnlockPet
     if (name.startsWith("prefs/") && name.endsWith(".json")) {
         val preferences = name.removePrefix("prefs/").removeSuffix(".json")
         return if (preferences in BACKUP_PREFERENCES) BackupEntry.Preferences(preferences) else null
