@@ -32,6 +32,8 @@ internal fun FeaturesPanel(
             FeatureButton("Recipes") { runCommand("recipe") }
             FeatureButton("Briefing and focus") { runCommand("brief") }
             FeatureButton("Saved items", onSavedItems)
+            FeatureButton("Unlock Pet") { runCommand("pet") }
+
         }
     }
     TerminalCard("Launcher", palette) {

@@ -24,4 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "SHAMBO"
 include(":app")
+include(":baselineprofile")
  

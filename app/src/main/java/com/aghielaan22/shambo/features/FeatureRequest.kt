@@ -14,9 +14,10 @@ internal sealed interface FeatureRequest {
     data object SplitBill : FeatureRequest
     data object Calculator : FeatureRequest
     data class Invalid(val usage: String) : FeatureRequest
+    data object Pet : FeatureRequest
 
     companion object {
-        val keywords = listOf("guide", "big brother", "workspace", "resume", "recipe", "run", "focus", "brief", "find", "money", "tools", "settings", "split", "calc")
+        val keywords = listOf("guide", "big brother", "workspace", "resume", "recipe", "run", "focus", "brief", "find", "money", "tools", "settings", "split", "calc", "pet")
 
         fun parse(keyword: String, argument: String): FeatureRequest? = when (keyword) {
             "guide" -> if (argument.isBlank()) Guide else Invalid("guide")
@@ -43,6 +44,7 @@ internal sealed interface FeatureRequest {
             "split" -> if (argument.isBlank()) SplitBill else Invalid("split")
             "calc" -> if (argument.isBlank()) Calculator else Invalid("calc")
             "find" -> if (argument.isNotBlank()) Find(argument) else Invalid("find <term>")
+            "pet" -> if (argument.isBlank()) Pet else Invalid("pet")
             else -> null
         }
     }

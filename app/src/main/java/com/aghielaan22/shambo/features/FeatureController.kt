@@ -36,6 +36,7 @@ internal sealed interface FeaturePage {
     data class Calculator(val parent: FeaturePage? = null) : FeaturePage
     data object Tools : FeaturePage
     data object Settings : FeaturePage
+    data class Pet(val parent: FeaturePage? = null) : FeaturePage
 }
 
 internal class FeatureController(private val context: Context, private val scope: CoroutineScope) {
@@ -129,6 +130,7 @@ internal class FeatureController(private val context: Context, private val scope
             FeatureRequest.Settings -> show(FeaturePage.Settings)
             FeatureRequest.SplitBill -> show(FeaturePage.SplitBill())
             FeatureRequest.Calculator -> show(FeaturePage.Calculator())
+            FeatureRequest.Pet -> show(FeaturePage.Pet(parent = page))
             is FeatureRequest.Invalid -> notice(request.usage)
         }
     }

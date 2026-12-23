@@ -1,4 +1,5 @@
 package com.aghielaan22.shambo.features
+import com.aghielaan22.shambo.unlockpet.UnlockPetScreen
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -69,6 +70,7 @@ internal fun FeatureScreen(
                 is FeaturePage.Money -> "MONEY"
                 is FeaturePage.SplitBill -> "SPLIT BILL"
                 is FeaturePage.Calculator -> "CALCULATOR"
+                is FeaturePage.Pet -> "UNLOCK PET"
                 FeaturePage.Tools -> "TOOLS"
                 FeaturePage.Settings -> "SETTINGS"
             }
@@ -117,6 +119,7 @@ internal fun FeatureScreen(
                         is FeaturePage.BigBrother -> BigBrotherScreen(page, snapshot, controller, palette, onCaptureInput)
                         is FeaturePage.Workspaces -> WorkspaceScreen(page, snapshot, controller, palette)
                         is FeaturePage.Recipes -> RecipeScreen(page, snapshot, controller, palette)
+                        is FeaturePage.Pet -> UnlockPetScreen(palette = palette)
                         FeaturePage.Brief -> BriefScreen(snapshot, controller, catalog, palette)
                         is FeaturePage.Find -> {
                             val results = snapshot.items.filter { it.matches(page.query) }

@@ -24,5 +24,9 @@ internal fun ToolsScreen(palette: TerminalPalette, controller: FeatureController
     TerminalCard("Capture and focus", palette) {
         OutlinedButton(onClick = { controller.show(FeaturePage.BigBrother()) }, modifier = Modifier.fillMaxWidth()) { Text("Big Brother") }
         OutlinedButton(onClick = { controller.show(FeaturePage.Brief) }, modifier = Modifier.fillMaxWidth()) { Text("Briefing and focus") }
+        OutlinedButton(
+            onClick = { controller.show(FeaturePage.Pet(FeaturePage.Tools)) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Unlock Pet") }
     }
 }

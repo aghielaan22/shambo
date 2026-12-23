@@ -16,6 +16,11 @@ internal fun GuideScreen(parent: FeaturePage?, palette: TerminalPalette, runComm
     val briefing = GuideEntry("Briefing", "See due reminders and the focus timer. Pick which apps can appear here after granting notification access.", "brief")
     val money = GuideEntry("Money", "Track income and expenses in RM, set overall and category limits for each month, and review spending. From a Big Brother photo, open Handoff and choose Log receipt in Money.", "money")
     val tools = GuideEntry("Tools", "Open Money, split an RM total, or use the calculator for basic arithmetic.", "tools")
+    val unlockPet = GuideEntry(
+        "Unlock Pet",
+        "Track daily phone unlocks and 30-minute screen-off breaks using Usage Access. Runs offline with no Accessibility Service.",
+        "pet"
+    )
     val contextual = when (parent) {
         is FeaturePage.BigBrother -> bigBrother
         is FeaturePage.Workspaces -> workspaces

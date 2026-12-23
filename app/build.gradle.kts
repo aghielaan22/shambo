@@ -14,7 +14,7 @@ android {
 
     defaultConfig {
         applicationId = "com.aghielaan22.shambo"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 37
         versionCode = 6
         versionName = "0.0.1-beta"
@@ -67,4 +67,7 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.work.runtime.ktx)
 }

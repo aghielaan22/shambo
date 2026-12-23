@@ -40,6 +40,7 @@ internal object TerminalCommandEngine {
         HISTORY("history", "Show previous commands"),
         CLEAR("clear", "Clear console");
 
+
         val keyword = usage.substringBefore(' ')
     }
 
@@ -62,8 +63,8 @@ internal object TerminalCommandEngine {
                 Command.entries.joinToString(separator = "\n", prefix = "AVAILABLE COMMANDS\n\n") {
                     "${it.usage.padEnd(20)} ${it.description}"
                 } + "\n\nbig brother [scan|library|find <term>]\nworkspace [name]   resume [name]" +
-                    "\nrecipe [name]      run <recipe>\nfocus [minutes]    brief\nfind <term>         guide" +
-                    "\nmoney              tools\nsplit              calc\nsettings"
+                        "\nrecipe [name]      run <recipe>\nfocus [minutes]    brief\nfind <term>         guide" +
+                        "\nmoney              tools\nsplit              calc\nsettings           pet"
             )
             Command.FEATURES -> TerminalCommandResult.Navigate(LauncherPanel.FEATURES)
             Command.HOME -> TerminalCommandResult.Navigate(LauncherPanel.HOME)
