@@ -1,5 +1,19 @@
 import React, { useState } from 'react';
-import { BatteryCharging, Layers, Moon, Palette, Plus, Sliders, Wifi, Wrench, X } from 'lucide-react';
+import {
+  Activity,
+  BatteryCharging,
+  Copy,
+  ExternalLink,
+  Layers,
+  Moon,
+  Palette,
+  Plus,
+  Sliders,
+  Wifi,
+  WifiOff,
+  Wrench,
+  X,
+} from 'lucide-react';
 import {
   Appearance,
   EssayEntry,
@@ -11,6 +25,7 @@ import {
   WidgetLayoutState,
   WorkspaceData,
 } from '../types';
+import { openNativeNetworkSettings } from '../lib/androidBridge';
 import { glassCss } from '../lib/theme';
 import { OwlWidgetCard } from './HomeFaces';
 import { TerminalButton, TerminalCard } from './TerminalCard';
@@ -58,8 +73,56 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
   const [batterySaver, setBatterySaver] = useState(false);
   const [quietMode, setQuietMode] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [networkOpen, setNetworkOpen] = useState(false);
+  const [pingMs, setPingMs] = useState<number | null>(null);
+  const [pingBusy, setPingBusy] = useState(false);
+  const [netStatusMsg, setNetStatusMsg] = useState<string | null>(null);
 
   const deckWidgets = widgets.widgets.filter((w) => widgets.placements[w.id] === 'Deck');
+  const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
+  const conn =
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & {
+          connection?: { effectiveType?: string; type?: string; downlink?: number; rtt?: number; saveData?: boolean };
+        }).connection
+      : undefined;
+
+  const runPing = async () => {
+    setPingBusy(true);
+    setNetStatusMsg(null);
+    const start = performance.now();
+    try {
+      await fetch('/manifest.webmanifest', { cache: 'no-store' });
+      const elapsed = Math.max(1, Math.round(performance.now() - start));
+      setPingMs(elapsed);
+      setNetStatusMsg(`Ping OK · ${elapsed} ms`);
+    } catch {
+      setPingMs(null);
+      setNetStatusMsg(online ? 'Could not reach endpoint (cached/offline).' : 'Device is offline.');
+    } finally {
+      setPingBusy(false);
+    }
+  };
+
+  const copyNetInfo = async () => {
+    const summary = [
+      `Status: ${online ? 'Online' : 'Offline'}`,
+      `Link: ${networkText}`,
+      conn?.type ? `Type: ${conn.type}` : null,
+      conn?.effectiveType ? `Speed tier: ${conn.effectiveType.toUpperCase()}` : null,
+      typeof conn?.downlink === 'number' ? `Downlink: ${conn.downlink} Mbps` : null,
+      typeof conn?.rtt === 'number' ? `RTT: ${conn.rtt} ms` : null,
+      pingMs !== null ? `Last ping: ${pingMs} ms` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    try {
+      await navigator.clipboard.writeText(summary);
+      setNetStatusMsg('Copied network summary.');
+    } catch {
+      setNetStatusMsg('Clipboard unavailable on this device.');
+    }
+  };
 
   return (
     <div className="shambo-safe-top relative z-10 mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-3.5 overflow-x-hidden px-3 py-3 pb-12 sm:px-6">
@@ -98,21 +161,20 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => {
-                onClose();
-                onCommand('system');
-              }}
+              onClick={() => setNetworkOpen((v) => !v)}
               style={{
-                borderColor: palette.line,
-                backgroundColor: `${palette.background}66`,
+                borderColor: networkOpen ? palette.primary : palette.line,
+                backgroundColor: networkOpen ? `${palette.primary}1F` : `${palette.background}66`,
                 color: palette.text,
               }}
               className="flex min-h-[58px] min-w-0 cursor-pointer flex-col items-start justify-center gap-0.5 rounded-xl border px-3 text-left text-xs font-medium oma-hover"
             >
               <span className="flex items-center gap-1.5" style={{ color: palette.primary }}>
-                <Wifi size={14} /> Network
+                {online ? <Wifi size={14} /> : <WifiOff size={14} />} Network
               </span>
-              <span className="w-full truncate text-[11px] opacity-75">{networkText}</span>
+              <span className="w-full truncate text-[11px] opacity-75">
+                {networkOpen ? 'Hide details' : networkText}
+              </span>
             </button>
             <button
               type="button"
@@ -192,6 +254,92 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
           </div>
         </TerminalCard>
       </div>
+
+      {networkOpen && (
+        <TerminalCard
+          title="Network & Connectivity"
+          appearance={appearance}
+          palette={palette}
+          className="min-w-0"
+          action={
+            <button
+              type="button"
+              onClick={() => setNetworkOpen(false)}
+              className="cursor-pointer text-xs font-semibold"
+              style={{ color: palette.muted }}
+            >
+              Close
+            </button>
+          }
+        >
+          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+            <div
+              className="rounded-lg border p-2.5"
+              style={{ borderColor: palette.line, backgroundColor: `${palette.background}66` }}
+            >
+              <div className="text-[10px]" style={{ color: palette.muted }}>Status</div>
+              <div className="mt-0.5 font-semibold" style={{ color: online ? palette.primary : '#F7768E' }}>
+                {online ? 'Online' : 'Offline'}
+              </div>
+            </div>
+            <div
+              className="rounded-lg border p-2.5"
+              style={{ borderColor: palette.line, backgroundColor: `${palette.background}66` }}
+            >
+              <div className="text-[10px]" style={{ color: palette.muted }}>Connection</div>
+              <div className="mt-0.5 truncate font-semibold" style={{ color: palette.text }}>
+                {networkText}
+              </div>
+            </div>
+            <div
+              className="rounded-lg border p-2.5"
+              style={{ borderColor: palette.line, backgroundColor: `${palette.background}66` }}
+            >
+              <div className="text-[10px]" style={{ color: palette.muted }}>Downlink</div>
+              <div className="mt-0.5 font-semibold tabular-nums" style={{ color: palette.text }}>
+                {typeof conn?.downlink === 'number' ? `${conn.downlink} Mbps` : conn?.effectiveType?.toUpperCase() || '—'}
+              </div>
+            </div>
+            <div
+              className="rounded-lg border p-2.5"
+              style={{ borderColor: palette.line, backgroundColor: `${palette.background}66` }}
+            >
+              <div className="text-[10px]" style={{ color: palette.muted }}>Latency / Ping</div>
+              <div className="mt-0.5 font-semibold tabular-nums" style={{ color: palette.text }}>
+                {pingMs !== null ? `${pingMs} ms` : typeof conn?.rtt === 'number' ? `${conn.rtt} ms` : '—'}
+              </div>
+            </div>
+          </div>
+          {netStatusMsg && (
+            <div className="font-mono text-[11px]" style={{ color: palette.secondary }}>
+              {netStatusMsg}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <TerminalButton
+              palette={palette}
+              variant="primary"
+              onClick={() => {
+                const opened = openNativeNetworkSettings();
+                if (!opened) {
+                  setNetStatusMsg('Wi-Fi settings shortcut requires the Android APK (updated MainActivity v3).');
+                }
+              }}
+            >
+              <ExternalLink size={13} />
+              Open Wi-Fi Settings
+            </TerminalButton>
+            <TerminalButton palette={palette} disabled={pingBusy} onClick={() => void runPing()}>
+              <Activity size={13} />
+              {pingBusy ? 'Pinging…' : 'Ping check'}
+            </TerminalButton>
+            <TerminalButton palette={palette} onClick={() => void copyNetInfo()}>
+              <Copy size={13} />
+              Copy status
+            </TerminalButton>
+          </div>
+        </TerminalCard>
+      )}
 
       {workspaces.spaces.length > 0 && (
         <TerminalCard title="Workspaces" appearance={appearance} palette={palette} className="min-w-0">

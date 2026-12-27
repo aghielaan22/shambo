@@ -51,6 +51,7 @@ import {
 } from './types';
 import {
   consumePendingSharedText,
+  getNativeAppIcon,
   getNativeInstalledApps,
   hasNativeMicPermission,
   isNativeLauncherBridgeAvailable,
@@ -77,7 +78,7 @@ import {
   SyncSliceId,
   upsertPrivateProfile,
 } from './lib/cloudSync';
-import { auth, googleProvider } from './lib/firebase';
+import { auth, githubProvider, googleProvider } from './lib/firebase';
 import { executeCommand, featurePageFromRequest } from './lib/commands';
 import {
   decryptPayload,
@@ -200,6 +201,16 @@ export function App() {
   const lastAutoRuleRef = useRef<string | null>(null);
   const [phoneApps, setPhoneApps] = useState<LauncherApp[]>(() => EXTERNAL_PREVIEW_APPS);
   const [usingNativeApps, setUsingNativeApps] = useState(false);
+  const noticeTimerRef = useRef<number | null>(null);
+  const removedPinTimerRef = useRef<number | null>(null);
+  const [appUsage, setAppUsage] = useState<Record<string, number>>(() => {
+    try {
+      const raw = localStorage.getItem('shambo.appUsage.v1');
+      return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    } catch {
+      return {};
+    }
+  });
 
   // Firebase Cloud Sync state
   const [authReady, setAuthReady] = useState(false);
@@ -240,9 +251,18 @@ export function App() {
 
   const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
-    window.setTimeout(() => {
+    if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => {
       setNotice((curr) => (curr === msg ? null : curr));
+      noticeTimerRef.current = null;
     }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+      if (removedPinTimerRef.current !== null) window.clearTimeout(removedPinTimerRef.current);
+    };
   }, []);
 
   const refreshPhoneApps = useCallback((silent = false) => {
@@ -271,9 +291,20 @@ export function App() {
 
   useEffect(() => {
     refreshPhoneApps(true);
-    const onFocus = () => refreshPhoneApps(true);
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    const onVisibility = () => {
+      if (document.hidden) return;
+      refreshPhoneApps(true);
+      setStore((curr) => {
+        const synced = syncPetDay(curr.petState, curr.petSettings, Date.now(), todayIsoDate());
+        return synced === curr.petState ? curr : { ...curr, petState: synced };
+      });
+    };
+    window.addEventListener('focus', onVisibility);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', onVisibility);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [refreshPhoneApps]);
 
   // Clamp activeHomePage when pageCount shrinks
@@ -452,7 +483,43 @@ export function App() {
           return;
         }
       }
-      setCloudError('Google sign-in failed — try Email & Password sign-in.');
+      setCloudError('Google sign-in failed — try GitHub or Email & Password sign-in.');
+    }
+  }, [flashNotice]);
+
+  const handleCloudGithubSignIn = useCallback(async () => {
+    setCloudError(null);
+    try {
+      await signInWithPopup(auth, githubProvider);
+      flashNotice('Signed in with GitHub — syncing SHAMBO.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('popup-closed')) {
+        setCloudError(null);
+        return;
+      }
+      if (isNativeLauncherBridgeAvailable()) {
+        setCloudError('Android WebView blocks GitHub sign-in popups. Use Email & Password above to sync inside the APK, or sign in via Chrome.');
+        return;
+      }
+      if (msg.includes('operation-not-allowed')) {
+        setCloudError('Enable GitHub in Firebase Console → Authentication → Sign-in method.');
+        return;
+      }
+      if (msg.includes('account-exists-with-different-credential')) {
+        setCloudError('That email is already linked to another sign-in method (try Google or Email & Password).');
+        return;
+      }
+      if (msg.includes('popup-blocked')) {
+        try {
+          await signInWithRedirect(auth, githubProvider);
+          return;
+        } catch {
+          setCloudError('Popup was blocked — allow popups or use Email & Password sign-in.');
+          return;
+        }
+      }
+      setCloudError('GitHub sign-in failed — ensure GitHub is enabled in Firebase Console.');
     }
   }, [flashNotice]);
 
@@ -606,10 +673,12 @@ export function App() {
     store.appearance.tracking,
   ]);
 
-  // Timer tick for Today card
+  // Timer tick for Today card (paused automatically when app is hidden to save battery & RAM)
   useEffect(() => {
     if (!store.workspaces.timerEndsAt) return;
-    const id = window.setInterval(() => setNowTick(Date.now()), 1000);
+    const id = window.setInterval(() => {
+      if (!document.hidden) setNowTick(Date.now());
+    }, 1000);
     return () => window.clearInterval(id);
   }, [store.workspaces.timerEndsAt]);
 
@@ -745,6 +814,7 @@ export function App() {
   // Fire enabled time-window automation only when the active rule transitions
   useEffect(() => {
     const check = () => {
+      if (document.hidden) return;
       const match = findActiveAutomation(store.automations, new Date());
       const nextId = match?.id ?? null;
       if (nextId && nextId !== lastAutoRuleRef.current) {
@@ -763,6 +833,7 @@ export function App() {
   useEffect(() => {
     if (!store.appearance.artAutoRotate) return;
     const syncArt = () => {
+      if (document.hidden) return;
       const target = artWallpaperForTime(new Date());
       setStore((s) => {
         if (!s.appearance.artAutoRotate) return s;
@@ -1117,6 +1188,16 @@ export function App() {
 
   const launchApp = useCallback(
     (app: LauncherApp) => {
+      const key = (app.packageName || app.component || app.label).toLowerCase();
+      setAppUsage((prev) => {
+        const next = { ...prev, [key]: (prev[key] ?? 0) + 1 };
+        try {
+          localStorage.setItem('shambo.appUsage.v1', JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
       if (app.command) {
         runCommand(app.command, false);
         return;
@@ -1252,6 +1333,11 @@ export function App() {
 
   const unpinItem = (item: SavedItem) => {
     setRemovedPin(item);
+    if (removedPinTimerRef.current !== null) window.clearTimeout(removedPinTimerRef.current);
+    removedPinTimerRef.current = window.setTimeout(() => {
+      setRemovedPin(null);
+      removedPinTimerRef.current = null;
+    }, 6000);
     setStore((s) => ({
       ...s,
       workspaces: { ...s.workspaces, items: s.workspaces.items.filter((i) => i.id !== item.id) },
@@ -1260,6 +1346,10 @@ export function App() {
 
   const restorePin = () => {
     if (!removedPin) return;
+    if (removedPinTimerRef.current !== null) {
+      window.clearTimeout(removedPinTimerRef.current);
+      removedPinTimerRef.current = null;
+    }
     const item = removedPin;
     setRemovedPin(null);
     setStore((s) => ({ ...s, workspaces: { ...s.workspaces, items: [item, ...s.workspaces.items] } }));
@@ -1280,21 +1370,25 @@ export function App() {
     );
   };
 
-  const addHomeWidget = (kind: 'label' | 'pet') => {
+  const addHomeWidget = (kind: 'label' | 'pet', target: WidgetPlacement = 'Home', page = activeHomePage) => {
     const id = `w-${kind}-${Date.now()}`;
     const widget: HomeWidget =
       kind === 'label'
-        ? { id, kind: 'label', label: 'LAbel', style: { ...DEFAULT_LABEL_STYLE }, page: activeHomePage }
-        : { id, kind: 'pet', label: 'Unlock Pet', page: activeHomePage };
+        ? { id, kind: 'label', label: 'LAbel', style: { ...DEFAULT_LABEL_STYLE }, page }
+        : { id, kind: 'pet', label: 'Unlock Pet', page };
     setStore((s) => ({
       ...s,
       widgets: {
         widgets: [...s.widgets.widgets, widget],
-        placements: { ...s.widgets.placements, [id]: 'Home' },
+        placements: { ...s.widgets.placements, [id]: target },
       },
     }));
     setPickerOpen(false);
-    flashNotice(`Added ${widget.label} card to Home page ${activeHomePage + 1}.`);
+    flashNotice(
+      target === 'Deck'
+        ? `Added ${widget.label} card to Control Deck.`
+        : `Added ${widget.label} card to Home page ${page + 1}.`
+    );
   };
 
   const moveWidgetPlacement = (widgetId: string, target: WidgetPlacement) => {
@@ -1448,6 +1542,72 @@ export function App() {
     return editingHome || p === activeHomePage;
   });
 
+  const tryEvalMath = (raw: string): string | null => {
+    const clean = raw.trim().replace(/×/g, '*').replace(/÷/g, '/');
+    if (!clean || !/^[0-9+\-*/().\s%]+$/.test(clean) || !/[+\-*/%]/.test(clean)) return null;
+    try {
+      const val = Function(`"use strict"; return (${clean});`)() as unknown;
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        return Number.isInteger(val) ? String(val) : String(Number(val.toFixed(6)));
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  };
+
+  const quickCommandsList = useMemo(
+    () => [
+      { label: 'Scan apps for widgets', cmd: 'widgets', hint: 'Widgets Store' },
+      { label: 'GymMane workouts', cmd: 'gym', hint: 'Fitness' },
+      { label: 'Lumen gallery', cmd: 'lumen', hint: 'Photos' },
+      { label: 'Unlock Pet', cmd: 'pet', hint: 'Companion' },
+      { label: 'Files explorer', cmd: 'files', hint: 'Storage' },
+      { label: 'Money ledger', cmd: 'money', hint: 'Finance' },
+      { label: 'Appearance studio', cmd: 'appearance', hint: 'Glass & theme' },
+      { label: 'System monitor', cmd: 'system', hint: 'Device info' },
+      { label: 'Control Deck', cmd: 'deck', hint: 'Quick toggles' },
+      { label: 'Settings & sync', cmd: 'settings', hint: 'Backup & auth' },
+      { label: 'User Guide', cmd: 'guide', hint: 'Help' },
+    ],
+    []
+  );
+
+  const searchSuggestions = useMemo(() => {
+    const q = promptDraft.trim().toLowerCase();
+    if (!q) return { apps: [] as LauncherApp[], commands: [] as typeof quickCommandsList, math: null as string | null };
+    const seen = new Set<string>();
+    const mergedApps: LauncherApp[] = [];
+    for (const app of [...phoneApps, ...DEFAULT_APPS]) {
+      const k = (app.packageName || app.component || app.label).toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (
+        app.label.toLowerCase().includes(q) ||
+        (app.packageName ?? '').toLowerCase().includes(q) ||
+        app.category.toLowerCase().includes(q)
+      ) {
+        mergedApps.push(app);
+      }
+    }
+    mergedApps.sort((a, b) => {
+      const aStarts = a.label.toLowerCase().startsWith(q) ? 1 : 0;
+      const bStarts = b.label.toLowerCase().startsWith(q) ? 1 : 0;
+      if (aStarts !== bStarts) return bStarts - aStarts;
+      const ak = (a.packageName || a.component || a.label).toLowerCase();
+      const bk = (b.packageName || b.component || b.label).toLowerCase();
+      return (appUsage[bk] ?? 0) - (appUsage[ak] ?? 0);
+    });
+    const matchedCmds = quickCommandsList.filter(
+      (c) => c.label.toLowerCase().includes(q) || c.cmd.toLowerCase().includes(q) || c.hint.toLowerCase().includes(q)
+    );
+    return {
+      apps: mergedApps.slice(0, 4),
+      commands: matchedCmds.slice(0, 3),
+      math: tryEvalMath(promptDraft),
+    };
+  }, [appUsage, phoneApps, promptDraft, quickCommandsList]);
+
   const submitPrompt = (e: React.FormEvent) => {
     e.preventDefault();
     const q = promptDraft.trim();
@@ -1456,13 +1616,47 @@ export function App() {
       return;
     }
     const lower = q.toLowerCase();
-    // Friendly natural prompt routing
-    if (lower.startsWith('find ') || lower.startsWith('photo ')) {
+    // Smart natural-language routing
+    if (searchSuggestions.math) {
+      navigator.clipboard?.writeText(searchSuggestions.math).catch(() => {});
+      flashNotice(`= ${searchSuggestions.math} (copied)`);
+      setPromptDraft('');
+      return;
+    }
+    if (lower.includes('scan widget') || lower.includes('widgets scan') || (lower.includes('widget') && lower.includes('label'))) {
+      setFeaturePage({ type: 'widgets_store' });
+      flashNotice('Tap “Scan phone apps” to create widgets for your apps & LAbel.');
+    } else if (lower.startsWith('remember ') || lower.startsWith('note ') || lower.startsWith('buy ') || lower.startsWith('remind me ')) {
+      const title = q.replace(/^(remember|note|buy|remind me)\s+/i, '').trim();
+      if (title) {
+        const isTask = lower.startsWith('buy ') || lower.startsWith('remind me ');
+        const item: SavedItem = {
+          id: `smart-${Date.now()}`,
+          kind: ItemKind.NOTE,
+          title: title.slice(0, 72),
+          body: q,
+          category: isTask ? 'Task' : 'Note',
+          workspaceId: store.workspaces.activeId,
+          suggestion: '',
+          dueOn: lower.startsWith('remind me ') ? todayIsoDate() : '',
+          createdAt: Date.now(),
+          tags: isTask ? ['quick-capture', 'task'] : ['quick-capture'],
+          suggestedTags: [],
+          sourceItemId: '',
+        };
+        setStore((s) => ({ ...s, workspaces: { ...s.workspaces, items: [item, ...s.workspaces.items] } }));
+        flashNotice(`Saved ${item.category.toLowerCase()}: “${item.title}”.`);
+      }
+    } else if (lower.startsWith('open ') && searchSuggestions.apps.length > 0) {
+      launchApp(searchSuggestions.apps[0]);
+    } else if (lower.startsWith('find ') || lower.startsWith('photo ')) {
       setFeaturePage({ type: 'lumen', tab: 'search' });
     } else if (lower.includes('workout') || lower.includes('train') || lower.includes('gym')) {
       runCommand('gym', false);
     } else if (lower.includes('photo') || lower.includes('gallery') || lower.includes('lumen')) {
       runCommand('lumen', false);
+    } else if (searchSuggestions.apps.length === 1 && !searchSuggestions.commands.length) {
+      launchApp(searchSuggestions.apps[0]);
     } else {
       runCommand(q, false);
     }
@@ -1471,7 +1665,7 @@ export function App() {
 
   const dockEl = (
     <div
-      className={`mx-auto flex w-full min-w-0 flex-col gap-2 ${
+      className={`relative z-30 mx-auto flex w-full min-w-0 flex-col gap-2 ${
         store.appearance.dock === DockStyle.FULL
           ? 'max-w-none'
           : store.appearance.dock === DockStyle.COMPACT
@@ -1479,7 +1673,6 @@ export function App() {
           : 'max-w-4xl'
       }`}
     >
-
       <form
         onSubmit={submitPrompt}
         style={{
@@ -1496,12 +1689,23 @@ export function App() {
           onChange={(e) => setPromptDraft(e.target.value)}
           placeholder={
             store.appearance.dock === DockStyle.COMPACT
-              ? 'Command...'
-              : 'Command, gym, lumen, theme gruvbox, face terminal...'
+              ? 'Search apps...'
+              : 'Search apps, math (12*8), note ..., gym, scan widgets...'
           }
           className="min-h-[40px] min-w-0 flex-1 bg-transparent font-mono text-xs outline-none placeholder:opacity-60 sm:text-sm"
           style={{ color: palette.text }}
         />
+        {promptDraft && (
+          <button
+            type="button"
+            onClick={() => setPromptDraft('')}
+            aria-label="Clear search"
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md opacity-70 hover:opacity-100"
+            style={{ color: palette.text }}
+          >
+            <X size={14} />
+          </button>
+        )}
         <button
           type="button"
           onClick={startVoicePrompt}
@@ -1535,6 +1739,92 @@ export function App() {
           <span className="hidden sm:inline">Console</span>
         </TerminalButton>
       </form>
+
+      {promptDraft.trim().length > 0 &&
+        (searchSuggestions.math || searchSuggestions.apps.length > 0 || searchSuggestions.commands.length > 0) && (
+          <div
+            style={glassCss(palette, store.appearance, { minimumOpacity: 0.9 })}
+            className="flex flex-col gap-2 rounded-xl border p-2.5 shadow-lg"
+          >
+            {searchSuggestions.math && (
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(searchSuggestions.math!).catch(() => {});
+                  flashNotice(`Copied ${searchSuggestions.math}`);
+                  setPromptDraft('');
+                }}
+                className="flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 text-left font-mono text-xs"
+                style={{ borderColor: palette.primary, backgroundColor: `${palette.primary}18`, color: palette.text }}
+              >
+                <span style={{ color: palette.primary }}>= {searchSuggestions.math}</span>
+                <span className="text-[10px]" style={{ color: palette.muted }}>Tap to copy</span>
+              </button>
+            )}
+            {searchSuggestions.apps.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <div className="px-1 font-mono text-[10px] uppercase tracking-wider" style={{ color: palette.muted }}>
+                  Apps
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {searchSuggestions.apps.map((app) => (
+                    <button
+                      key={app.packageName || app.component || app.label}
+                      type="button"
+                      onClick={() => {
+                        launchApp(app);
+                        setPromptDraft('');
+                      }}
+                      className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors oma-hover"
+                      style={{ borderColor: palette.line, backgroundColor: `${palette.background}80` }}
+                    >
+                      <AppIcon
+                        iconKey={app.iconKey}
+                        accent={app.accent}
+                        palette={palette}
+                        tintMode={store.appearance.iconTint}
+                        iconUrl={
+                          store.appearance.iconTint === IconTintMode.ORIGINAL && app.packageName
+                            ? getNativeAppIcon(app.packageName, store.appearance.iconPack) || undefined
+                            : undefined
+                        }
+                        size={18}
+                        alt={app.label}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-semibold" style={{ color: palette.text }}>
+                          {app.label}
+                        </div>
+                        <div className="truncate text-[10px]" style={{ color: palette.muted }}>
+                          {app.category}
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {searchSuggestions.commands.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 border-t pt-2" style={{ borderColor: palette.line }}>
+                {searchSuggestions.commands.map((c) => (
+                  <button
+                    key={c.cmd}
+                    type="button"
+                    onClick={() => {
+                      runCommand(c.cmd, false);
+                      setPromptDraft('');
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] oma-hover"
+                    style={{ borderColor: palette.line, backgroundColor: `${palette.background}70`, color: palette.text }}
+                  >
+                    <span style={{ color: palette.primary }}>›</span>
+                    <span>{c.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
     </div>
   );
 
@@ -2252,6 +2542,7 @@ export function App() {
                     error: cloudError,
                     flags: cloudPrefs.flags,
                     onSignIn: () => { void handleCloudSignIn(); },
+                    onGitHubSignIn: () => { void handleCloudGithubSignIn(); },
                     onEmailSignIn: (email, password) => { void handleCloudEmailSignIn(email, password); },
                     onEmailSignUp: (email, password) => { void handleCloudEmailSignUp(email, password); },
                     onResendVerification: () => { void handleResendVerification(); },
@@ -2290,6 +2581,7 @@ export function App() {
                   state={store.petState}
                   onUpdateSettings={(petSettings) => setStore((s) => ({ ...s, petSettings }))}
                   onUpdateState={(petState) => setStore((s) => ({ ...s, petState }))}
+                  onAddWidget={(target) => addHomeWidget('pet', target)}
                   onNotice={flashNotice}
                 />
               )}
@@ -2330,7 +2622,10 @@ export function App() {
                   palette={palette}
                   widgets={store.widgets}
                   pageCount={pageCount}
+                  phoneApps={phoneApps}
+                  onRefreshPhoneApps={() => refreshPhoneApps(false)}
                   onInstall={(spec, target, page) => installOwlWidget(spec, target, page)}
+                  onAddBuiltIn={(kind, target, page) => addHomeWidget(kind, target, page)}
                   onMoveWidget={(wid, target) => moveWidgetPlacement(wid, target)}
                   onRemove={removeWidget}
                   onNotice={flashNotice}
@@ -2344,6 +2639,12 @@ export function App() {
                   lumen={store.lumen}
                   gym={store.gym}
                   onOpenItem={(id) => setFeaturePage({ type: 'item', id, back: featurePage })}
+                  onDeleteItem={(id) =>
+                    setStore((s) => ({
+                      ...s,
+                      workspaces: { ...s.workspaces, items: s.workspaces.items.filter((i) => i.id !== id) },
+                    }))
+                  }
                   onOpenLumen={() => setFeaturePage({ type: 'lumen' })}
                   onExportBackup={() => {
                     exportBackupJson(store);
@@ -2353,6 +2654,7 @@ export function App() {
                     exportWorkoutsCsv(store.gym.workouts, allExercises(store.gym), store.gym.unit);
                     flashNotice('Exported GymMane CSV.');
                   }}
+                  onNotice={flashNotice}
                 />
               )}
             </>

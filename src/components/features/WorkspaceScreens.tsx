@@ -765,6 +765,7 @@ export const SettingsScreen: React.FC<{
     error: string | null;
     flags: DeviceSyncFlags;
     onSignIn: () => void;
+    onGitHubSignIn?: () => void;
     onEmailSignIn?: (email: string, password: string) => void;
     onEmailSignUp?: (email: string, password: string) => void;
     onResendVerification?: () => void;
@@ -839,7 +840,7 @@ export const SettingsScreen: React.FC<{
       />
       <TerminalCard title="Encrypted Vault Sync (.shambo.enc)" appearance={appearance} palette={palette}>
         <p className="text-xs leading-relaxed" style={{ color: palette.muted }}>
-          Zero-knowledge AES-256-GCM backup encrypted locally with PBKDF2-SHA256 before export. Your passphrase never leaves this device.
+          Turns your launcher setup, notes, workspaces, and logs into one password-locked <span className="font-mono">.shambo.enc</span> backup file (AES-256-GCM). Your passphrase never leaves your phone — great for safe offline backups or moving data between devices without cloud sync.
         </p>
         <TerminalInput
           palette={palette}

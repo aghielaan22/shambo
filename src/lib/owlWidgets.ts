@@ -1,4 +1,4 @@
-import { CustomOwlWidgetSpec } from '../types';
+import { CustomOwlWidgetSpec, LauncherApp } from '../types';
 
 export const OWL_WIDGET_STORE: CustomOwlWidgetSpec[] = [
   {
@@ -333,3 +333,66 @@ export const SAMPLE_OWL_JSON = JSON.stringify(
   null,
   2
 );
+
+function classifyAppForWidget(app: LauncherApp): {
+  category: CustomOwlWidgetSpec['category'];
+  subtitle: string;
+  accent: string;
+} {
+  const hay = `${app.label} ${app.packageName}`.toLowerCase();
+  if (/(label|music|spotify|audio|sound|podcast|deezer|tidal|vlc|player|radio|youtube music)/.test(hay)) {
+    return { category: 'Media', subtitle: 'Audio & music', accent: '#22C55E' };
+  }
+  if (/(youtube|netflix|twitch|video|movie|plex|disney|tiktok)/.test(hay)) {
+    return { category: 'Media', subtitle: 'Video & streams', accent: '#F87171' };
+  }
+  if (/(photo|camera|gallery|lumen|instagram|snapseed|lightroom|pinterest)/.test(hay)) {
+    return { category: 'Photos', subtitle: 'Photos & camera', accent: '#F472B6' };
+  }
+  if (/(gym|fit|health|run|strava|workout|step|sleep|calm|meditat)/.test(hay)) {
+    return { category: 'Fitness', subtitle: 'Health & fitness', accent: '#34D399' };
+  }
+  if (/(mail|outlook|gmail|calendar|doc|sheet|drive|notion|note|todo|task|slack|teams|gemini|chatgpt|claude|office|pdf)/.test(hay)) {
+    return { category: 'Productivity', subtitle: 'Work & notes', accent: '#60A5FA' };
+  }
+  if (/(setting|system|file|browser|chrome|brave|firefox|terminal|termux|clock|alarm|calc|bank|pay|wallet|maybank|grab|tng)/.test(hay)) {
+    return { category: 'System', subtitle: 'System & tools', accent: '#FBBF24' };
+  }
+  return { category: 'Utility', subtitle: 'Quick launch', accent: app.accent || '#A78BFA' };
+}
+
+export function generateWidgetsFromApps(apps: LauncherApp[]): CustomOwlWidgetSpec[] {
+  const existingPkgs = new Set(
+    OWL_WIDGET_STORE.map((w) => w.launchPackage?.toLowerCase()).filter(Boolean)
+  );
+  const seen = new Set<string>();
+  const out: CustomOwlWidgetSpec[] = [];
+
+  for (const app of apps) {
+    const pkg = app.packageName?.trim();
+    if (!pkg) continue;
+    const key = pkg.toLowerCase();
+    if (seen.has(key) || existingPkgs.has(key)) continue;
+    // Skip internal SHAMBO shortcut entries (those already live in Features)
+    if (app.command) continue;
+    seen.add(key);
+
+    const meta = classifyAppForWidget(app);
+    const isLabel = /label/i.test(app.label) || /label/i.test(pkg);
+    out.push({
+      id: `owl-scan-${pkg.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      name: app.label,
+      description: isLabel
+        ? `Custom music launch card generated for ${app.label} on your phone.`
+        : `Auto-generated quick launch widget for ${app.label} (${pkg}).`,
+      author: 'scanned',
+      category: meta.category,
+      kind: 'app_card',
+      launchPackage: pkg,
+      subtitle: isLabel ? 'Music player app' : meta.subtitle,
+      accent: isLabel ? '#EC4899' : meta.accent,
+    });
+  }
+
+  return out;
+}

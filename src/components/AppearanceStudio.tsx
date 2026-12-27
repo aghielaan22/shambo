@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Download, Eye, EyeOff, RefreshCw, RotateCcw, Trash2, Undo2, Upload, X } from 'lucide-react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import { ArrowDown, ArrowUp, Check, Download, Eye, EyeOff, Lock, Minus, Plus, RefreshCw, RotateCcw, Trash2, Undo2, Unlock, Upload, X } from 'lucide-react';
 import {
   Appearance,
   AppIndexStyle,
@@ -54,6 +54,8 @@ interface AppearanceStudioProps {
 
 type StudioTab = 'look' | 'glass' | 'clock' | 'layout';
 
+const SlidersLockContext = createContext<boolean>(false);
+
 const SliderRow: React.FC<{
   label: string;
   value: number;
@@ -63,25 +65,54 @@ const SliderRow: React.FC<{
   format?: (v: number) => string;
   onChange: (v: number) => void;
   palette: TerminalPalette;
-}> = ({ label, value, min = 0, max = 1, step = 0.01, format, onChange, palette }) => (
-  <label className="flex flex-col gap-1.5">
-    <div className="flex items-center justify-between text-xs">
-      <span style={{ color: palette.text }}>{label}</span>
-      <span className="tabular-nums" style={{ color: palette.muted }}>
-        {format ? format(value) : `${Math.round(value * 100)}%`}
-      </span>
+}> = ({ label, value, min = 0, max = 1, step = 0.01, format, onChange, palette }) => {
+  const locked = useContext(SlidersLockContext);
+  const clamp = (n: number) => {
+    const rounded = Math.round(n / step) * step;
+    const fixed = Number(rounded.toFixed(4));
+    return Math.max(min, Math.min(max, fixed));
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span style={{ color: palette.text }}>{label}</span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            aria-label={`Decrease ${label}`}
+            onClick={() => onChange(clamp(value - step))}
+            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border transition-colors hover:brightness-110"
+            style={{ borderColor: palette.line, color: palette.text, backgroundColor: `${palette.background}88` }}
+          >
+            <Minus size={11} />
+          </button>
+          <span className="min-w-[42px] text-center font-mono tabular-nums" style={{ color: palette.muted }}>
+            {format ? format(value) : `${Math.round(value * 100)}%`}
+          </span>
+          <button
+            type="button"
+            aria-label={`Increase ${label}`}
+            onClick={() => onChange(clamp(value + step))}
+            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border transition-colors hover:brightness-110"
+            style={{ borderColor: palette.line, color: palette.text, backgroundColor: `${palette.background}88` }}
+          >
+            <Plus size={11} />
+          </button>
+        </div>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={locked}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="shambo-slider"
+      />
     </div>
-    <input
-      type="range"
-      min={min}
-      max={max}
-      step={step}
-      value={value}
-      onChange={(e) => onChange(Number(e.target.value))}
-      className="shambo-slider"
-    />
-  </label>
-);
+  );
+};
 
 const SegmentedOption = <T extends string>({
   options,
@@ -133,6 +164,10 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
   const [uploadBusy, setUploadBusy] = useState(false);
   const [customPreview, setCustomPreview] = useState<string>('');
   const [iconPacks, setIconPacks] = useState<NativeIconPack[]>([]);
+  const [slidersLocked, setSlidersLocked] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(pointer: coarse)').matches;
+  });
 
   useEffect(() => {
     setIconPacks(getNativeIconPacks());
@@ -211,6 +246,7 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
   };
 
   return (
+    <SlidersLockContext.Provider value={slidersLocked}>
     <div className="relative z-10 mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-4 overflow-x-hidden px-3 py-4 pb-12 sm:px-6">
       {/* Studio Top Bar */}
       <div
@@ -221,6 +257,16 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
           Appearance
         </h1>
         <div className="flex flex-wrap items-center gap-1.5">
+          <TerminalButton
+            palette={palette}
+            variant={slidersLocked ? 'outline' : 'ghost'}
+            onClick={() => setSlidersLocked((v) => !v)}
+            title="Lock sliders so scrolling never moves them accidentally"
+          >
+            {slidersLocked ? <Lock size={13} /> : <Unlock size={13} />}
+            <span className="hidden sm:inline">{slidersLocked ? 'Sliders locked' : 'Sliders free'}</span>
+            <span className="sm:hidden">{slidersLocked ? 'Locked' : 'Free'}</span>
+          </TerminalButton>
           {prevAppearance && (
             <TerminalButton
               palette={palette}
@@ -1421,5 +1467,6 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
         </div>
       )}
     </div>
+    </SlidersLockContext.Provider>
   );
 };

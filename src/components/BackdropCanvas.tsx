@@ -222,7 +222,11 @@ export const BackdropCanvas: React.FC<BackdropCanvasProps> = ({ appearance, pale
   const zoomScale = artCrop + appearance.backdropZoom * 0.35;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+    <div
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden will-change-transform"
+      style={{ transform: 'translateZ(0)', contain: 'strict' }}
+      aria-hidden="true"
+    >
       <div
         className="h-full w-full"
         style={zoomScale > 1.001 ? { transform: `scale(${zoomScale})` } : undefined}

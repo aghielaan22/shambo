@@ -62,6 +62,7 @@ interface ShamboAndroidNativeBridge {
   hasNotificationPermission?: () => boolean;
   requestNotificationPermission?: () => void;
   openNotificationSettings?: () => void;
+  openNetworkSettings?: () => void;
   shareText?: (title: string, text: string, url: string) => boolean;
   consumePendingSharedText?: () => string;
   openExternalUrl?: (url: string) => boolean;
@@ -181,6 +182,17 @@ export function openNativeNotificationSettings(): boolean {
   if (!bridge || typeof bridge.openNotificationSettings !== 'function') return false;
   try {
     bridge.openNotificationSettings();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function openNativeNetworkSettings(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.openNetworkSettings !== 'function') return false;
+  try {
+    bridge.openNetworkSettings();
     return true;
   } catch {
     return false;

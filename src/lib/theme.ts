@@ -1321,8 +1321,8 @@ export function glassCss(
     };
   }
   const opacity = Math.max(g.opacity, opts?.minimumOpacity ?? 0);
-  const blurPx = Math.round(g.blur * 30);
-  const satPct = 105 + Math.round(g.refraction * 45 + g.dispersion * 55);
+  const blurPx = Math.min(18, Math.round(g.blur * 20));
+  const satPct = 105 + Math.round(g.refraction * 38 + g.dispersion * 42);
   const brightnessPct = palette.isLight ? 100 + Math.round(g.reflection * 6) : 100 + Math.round(g.lensDepth * 8);
   const shadowStrength = g.shadow * (opts?.elevationMultiplier ?? 1);
   const rimWidthPx = Math.max(1, Number((0.75 + g.rimWidth * 1.4).toFixed(2)));

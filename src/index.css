@@ -46,7 +46,7 @@ body {
 
 html {
   transition: filter 220ms cubic-bezier(0.16, 1, 0.3, 1);
-  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
 }
 
 html.shambo-eink-mono {
@@ -166,7 +166,7 @@ select:focus-visible {
   animation: shambo-float-up 950ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Smooth GPU-friendly slider */
+/* Smooth GPU-friendly slider (pan-y prevents accidental drags while scrolling on mobile) */
 input[type='range'].shambo-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -176,6 +176,16 @@ input[type='range'].shambo-slider {
   background: color-mix(in srgb, var(--shambo-line) 85%, transparent);
   outline: none;
   cursor: pointer;
+  touch-action: pan-y;
+}
+
+input[type='range'].shambo-slider:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.shambo-card-perf {
+  contain: layout style;
 }
 
 input[type='range'].shambo-slider::-webkit-slider-thumb {

@@ -26,7 +26,7 @@ export const TerminalCard: React.FC<TerminalCardProps> = ({
         ...glassCss(palette, appearance),
         padding: `${pad}px`,
       }}
-      className={`flex w-full max-w-full min-w-0 flex-col gap-3 overflow-hidden ${className}`}
+      className={`shambo-card-perf flex w-full max-w-full min-w-0 flex-col gap-3 overflow-hidden ${className}`}
     >
       {(title || action) && (
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">

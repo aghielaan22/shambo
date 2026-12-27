@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Award, Check, Coins, Flame, Play, ShoppingBag, Sliders } from 'lucide-react';
+import { Award, Check, Coins, Flame, Home, Moon, Play, ShoppingBag, Sliders, SlidersHorizontal } from 'lucide-react';
 import { Appearance, TerminalPalette } from '../../types';
 import {
   ACCESSORY_META,
@@ -35,6 +35,7 @@ interface UnlockPetScreenProps {
   state: PetState;
   onUpdateSettings: (next: PetSettings) => void;
   onUpdateState: (next: PetState) => void;
+  onAddWidget?: (target: 'Home' | 'Deck') => void;
   onNotice: (msg: string) => void;
 }
 
@@ -45,6 +46,7 @@ export const UnlockPetScreen: React.FC<UnlockPetScreenProps> = ({
   state,
   onUpdateSettings,
   onUpdateState,
+  onAddWidget,
   onNotice,
 }) => {
   const [tab, setTab] = useState<'pet' | 'shop' | 'settings'>('pet');
@@ -252,6 +254,16 @@ export const UnlockPetScreen: React.FC<UnlockPetScreenProps> = ({
                   </TerminalButton>
                 ))}
               </div>
+              <div
+                className="w-full rounded-lg border px-3 py-2 text-[11px] leading-relaxed"
+                style={{ borderColor: palette.line, backgroundColor: `${palette.background}55`, color: palette.muted }}
+              >
+                <strong style={{ color: palette.text }}>{PET_MOOD_LABEL[state.mood]}</strong> · Favorite move:{' '}
+                <span className="capitalize" style={{ color: palette.secondary }}>
+                  {SPECIES_META[settings.pixelSpecies].favorite.toLowerCase().replace('_', ' ')}
+                </span>
+                . Staying under {settings.dailyUnlockGoal} unlocks keeps HP high; 30m breaks restore +3 HP (max +30/day).
+              </div>
             </div>
           </TerminalCard>
 
@@ -352,6 +364,41 @@ export const UnlockPetScreen: React.FC<UnlockPetScreenProps> = ({
                     />
                     <span className="text-[10px] tabular-nums" style={{ color: palette.muted }}>
                       {rec ? rec.unlocks : '–'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </TerminalCard>
+
+          <TerminalCard title="Milestones & unlockables" appearance={appearance} palette={palette} className="md:col-span-2">
+            <div className="grid gap-3 sm:grid-cols-3">
+              {[
+                { label: 'Royal Crown (accessory)', current: Math.min(streak, 7), target: 7, unit: 'd streak' },
+                { label: 'Deep Space (scene)', current: Math.min(state.totalFocusSessions, 5), target: 5, unit: 'focus' },
+                { label: 'Snowfield (scene)', current: Math.min(streak, 14), target: 14, unit: 'd streak' },
+              ].map((m) => {
+                const pct = Math.min(100, Math.round((m.current / m.target) * 100));
+                const done = m.current >= m.target;
+                return (
+                  <div
+                    key={m.label}
+                    className="flex flex-col gap-1.5 rounded-lg border p-3 text-xs"
+                    style={{ borderColor: done ? palette.primary : palette.line, backgroundColor: `${palette.background}55` }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-semibold" style={{ color: palette.text }}>
+                        {m.label}
+                      </span>
+                      <span className="shrink-0 font-mono text-[10px] tabular-nums" style={{ color: done ? palette.primary : palette.muted }}>
+                        {m.current}/{m.target}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                      <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: palette.primary }} />
+                    </div>
+                    <span className="text-[10px]" style={{ color: done ? palette.primary : palette.muted }}>
+                      {done ? 'Unlocked in Shop' : `${m.target - m.current} more ${m.unit}`}
                     </span>
                   </div>
                 );
@@ -507,6 +554,57 @@ export const UnlockPetScreen: React.FC<UnlockPetScreenProps> = ({
               ))}
             </div>
           </div>
+
+          <div className="grid gap-4 border-t pt-3 md:grid-cols-2" style={{ borderColor: palette.line }}>
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="inline-flex items-center gap-1.5" style={{ color: palette.muted }}>
+                <Moon size={12} style={{ color: palette.secondary }} /> Sleep starts (24h)
+              </span>
+              <select
+                value={settings.sleepStartHour}
+                onChange={(e) => onUpdateSettings({ ...settings, sleepStartHour: Number(e.target.value) })}
+                className="min-h-[42px] rounded-lg border px-3 font-mono text-xs"
+                style={{ borderColor: palette.line, backgroundColor: `${palette.background}B0`, color: palette.text }}
+              >
+                {Array.from({ length: 24 }).map((_, h) => (
+                  <option key={h} value={h}>
+                    {String(h).padStart(2, '0')}:00
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="inline-flex items-center gap-1.5" style={{ color: palette.muted }}>
+                <Moon size={12} style={{ color: palette.secondary }} /> Wakes up (24h)
+              </span>
+              <select
+                value={settings.sleepEndHour}
+                onChange={(e) => onUpdateSettings({ ...settings, sleepEndHour: Number(e.target.value) })}
+                className="min-h-[42px] rounded-lg border px-3 font-mono text-xs"
+                style={{ borderColor: palette.line, backgroundColor: `${palette.background}B0`, color: palette.text }}
+              >
+                {Array.from({ length: 24 }).map((_, h) => (
+                  <option key={h} value={h}>
+                    {String(h).padStart(2, '0')}:00
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {onAddWidget && (
+            <div className="flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: palette.line }}>
+              <span className="mr-auto text-xs" style={{ color: palette.muted }}>
+                Pin live Pet widget:
+              </span>
+              <TerminalButton palette={palette} variant="primary" onClick={() => onAddWidget('Home')}>
+                <Home size={13} />+ Home
+              </TerminalButton>
+              <TerminalButton palette={palette} onClick={() => onAddWidget('Deck')}>
+                <SlidersHorizontal size={13} />+ Deck
+              </TerminalButton>
+            </div>
+          )}
 
           <div className="flex items-center gap-2 text-xs" style={{ color: palette.muted }}>
             <Award size={14} style={{ color: palette.primary }} />

@@ -54,7 +54,7 @@ import org.json.JSONObject;
 import org.xmlpull.v1.XmlPullParser;
 
 public class MainActivity extends BridgeActivity {
-    private static final int BRIDGE_VERSION = 2;
+    private static final int BRIDGE_VERSION = 3;
     private static final int REQUEST_CODE_ROLE_HOME = 4107;
     private static final int REQUEST_CODE_RECORD_AUDIO = 4108;
     private static final int REQUEST_CODE_POST_NOTIFICATIONS = 4109;
@@ -262,6 +262,25 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void launchNetworkSettings() {
+        String[] actions = new String[]{
+            Settings.ACTION_WIFI_SETTINGS,
+            Settings.ACTION_WIRELESS_SETTINGS,
+            Settings.ACTION_NETWORK_OPERATOR_SETTINGS,
+            Settings.ACTION_SETTINGS
+        };
+        for (String action : actions) {
+            try {
+                Intent intent = new Intent(action);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+                return;
+            } catch (Exception ignored) {
+                // Try next fallback
+            }
+        }
+    }
+
     private String readNetworkType() {
         try {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -428,6 +447,11 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void openNotificationSettings() {
             runOnUiThread(MainActivity.this::launchNotificationSettings);
+        }
+
+        @JavascriptInterface
+        public void openNetworkSettings() {
+            runOnUiThread(MainActivity.this::launchNetworkSettings);
         }
 
         @JavascriptInterface

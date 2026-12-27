@@ -17,6 +17,7 @@ interface CloudSyncCardProps {
   error: string | null;
   flags: DeviceSyncFlags;
   onSignIn: () => void;
+  onGitHubSignIn?: () => void;
   onEmailSignIn?: (email: string, password: string) => void;
   onEmailSignUp?: (email: string, password: string) => void;
   onResendVerification?: () => void;
@@ -48,6 +49,7 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
   error,
   flags,
   onSignIn,
+  onGitHubSignIn,
   onEmailSignIn,
   onEmailSignUp,
   onResendVerification,
@@ -98,10 +100,18 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
           </TerminalButton>
         ) : (
           !isNative && (
-            <TerminalButton palette={palette} variant="primary" disabled={!authReady} onClick={onSignIn}>
-              <LogIn size={13} />
-              Sign in with Google
-            </TerminalButton>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <TerminalButton palette={palette} variant="primary" disabled={!authReady} onClick={onSignIn}>
+                <LogIn size={13} />
+                Google
+              </TerminalButton>
+              {onGitHubSignIn && (
+                <TerminalButton palette={palette} disabled={!authReady} onClick={onGitHubSignIn}>
+                  <LogIn size={13} />
+                  GitHub
+                </TerminalButton>
+              )}
+            </div>
           )
         )
       }
@@ -186,10 +196,18 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
           {isNative && (
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
               <TerminalButton palette={palette} variant="ghost" disabled={!authReady} onClick={onSignIn}>
-                Try Google sign-in anyway
+                Try Google
               </TerminalButton>
+              {onGitHubSignIn && (
+                <TerminalButton palette={palette} variant="ghost" disabled={!authReady} onClick={onGitHubSignIn}>
+                  Try GitHub
+                </TerminalButton>
+              )}
             </div>
           )}
+          <p className="text-[11px] leading-snug" style={{ color: palette.muted }}>
+            Tip: Make sure <strong>Google</strong>, <strong>GitHub</strong>, and/or <strong>Email/Password</strong> are turned on in Firebase Console → Authentication → Sign-in method.
+          </p>
         </div>
       )}
 
