@@ -1,7 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Folder, MoreVertical, RefreshCw, Search, X } from 'lucide-react';
 import { Appearance, AppIndexStyle, LauncherApp, TerminalPalette } from '../types';
-import { triggerHaptic } from '../lib/androidBridge';
+import {
+  getNativeAppIcon,
+  isNativeLauncherBridgeAvailable,
+  triggerHaptic,
+} from '../lib/androidBridge';
 import { appMatches } from '../lib/appsCatalog';
 import { AppIcon } from './AppIcon';
 import { TerminalButton, TerminalCard, TerminalInput } from './TerminalCard';
@@ -87,7 +91,7 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
     },
   });
 
-  const letters = React.useMemo(
+  const letters = useMemo(
     () => Array.from(new Set(apps.map((a) => a.label[0]?.toUpperCase() ?? '#'))).sort(),
     [apps]
   );
@@ -96,6 +100,40 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
       appMatches(a, query) &&
       (!letterFilter || (a.label[0]?.toUpperCase() ?? '#') === letterFilter)
   );
+
+  // Load real Android app icons (or icons from selected pack such as Cuscon) lazily in small batches
+  const [iconUrls, setIconUrls] = useState<Record<string, string>>({});
+  const activePack = appearance.iconPack ?? '';
+  const hasNative = isNativeLauncherBridgeAvailable();
+
+  useEffect(() => {
+    if (!hasNative || apps.length === 0) {
+      setIconUrls({});
+      return;
+    }
+    let cancelled = false;
+    setIconUrls({});
+    const queue = apps.slice();
+    const loadBatch = () => {
+      if (cancelled || queue.length === 0) return;
+      const batch = queue.splice(0, 12);
+      const next: Record<string, string> = {};
+      for (const app of batch) {
+        const url = getNativeAppIcon(app.packageName, activePack);
+        if (url) next[app.packageName] = url;
+      }
+      if (Object.keys(next).length > 0 && !cancelled) {
+        setIconUrls((prev) => ({ ...prev, ...next }));
+      }
+      if (queue.length > 0 && !cancelled) {
+        window.setTimeout(loadBatch, 24);
+      }
+    };
+    loadBatch();
+    return () => {
+      cancelled = true;
+    };
+  }, [activePack, apps, hasNative]);
 
   return (
     <TerminalCard
@@ -213,7 +251,15 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
                   {...holdHandlers(app)}
                   className="flex w-full cursor-pointer flex-col items-center gap-2 text-center select-none"
                 >
-                  <AppIcon iconKey={app.iconKey} accent={app.accent} size={22} tintMode={appearance.iconTint} palette={palette} />
+                  <AppIcon
+                    iconKey={app.iconKey}
+                    accent={app.accent}
+                    size={24}
+                    tintMode={appearance.iconTint}
+                    palette={palette}
+                    iconUrl={iconUrls[app.packageName]}
+                    alt={app.label}
+                  />
                   <span className="w-full truncate text-xs font-medium" style={{ color: palette.text }}>
                     {app.label}
                   </span>
@@ -285,7 +331,15 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
                   {...holdHandlers(app)}
                   className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left select-none"
                 >
-                  <AppIcon iconKey={app.iconKey} accent={app.accent} size={18} tintMode={appearance.iconTint} palette={palette} />
+                  <AppIcon
+                    iconKey={app.iconKey}
+                    accent={app.accent}
+                    size={20}
+                    tintMode={appearance.iconTint}
+                    palette={palette}
+                    iconUrl={iconUrls[app.packageName]}
+                    alt={app.label}
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium" style={{ color: palette.text }}>
                       {app.label}

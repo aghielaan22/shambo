@@ -26,19 +26,19 @@ export const TerminalCard: React.FC<TerminalCardProps> = ({
         ...glassCss(palette, appearance),
         padding: `${pad}px`,
       }}
-      className={`flex flex-col gap-3 ${className}`}
+      className={`flex w-full max-w-full min-w-0 flex-col gap-3 overflow-hidden ${className}`}
     >
       {(title || action) && (
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           {title && (
             <h2
-              className="text-sm font-semibold tracking-wide truncate"
+              className="min-w-0 flex-1 truncate text-sm font-semibold tracking-wide"
               style={{ color: palette.primary }}
             >
               {title}
             </h2>
           )}
-          {action && <div className="shrink-0">{action}</div>}
+          {action && <div className="flex shrink-0 flex-wrap items-center gap-1.5">{action}</div>}
         </div>
       )}
       {children}
@@ -80,8 +80,14 @@ export const TerminalButton: React.FC<
   return (
     <button
       {...rest}
-      style={{ ...baseStyle, ...style }}
-      className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-4 py-2 text-xs font-semibold transition-transform duration-150 hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${className}`}
+      style={{
+        minHeight: 'calc(40px * var(--shambo-button-scale, 1))',
+        fontSize: 'calc(0.75rem * var(--shambo-button-scale, 1))',
+        paddingInline: 'calc(0.95rem * var(--shambo-button-scale, 1))',
+        ...baseStyle,
+        ...style,
+      }}
+      className={`inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border py-2 font-semibold transition-transform duration-150 hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${className}`}
     />
   );
 };
@@ -92,11 +98,12 @@ export const TerminalInput: React.FC<
   <input
     {...rest}
     style={{
+      minHeight: 'calc(42px * var(--shambo-button-scale, 1))',
       backgroundColor: `${palette.background}B0`,
       color: palette.text,
       borderColor: palette.line,
       ...style,
     }}
-    className={`w-full min-h-[42px] rounded-lg border px-3 py-2 text-sm outline-none transition-colors placeholder:opacity-55 focus:border-[var(--shambo-primary)] ${className}`}
+    className={`w-full min-w-0 max-w-full rounded-lg border px-3 py-2 text-sm outline-none transition-colors placeholder:opacity-55 focus:border-[var(--shambo-primary)] ${className}`}
   />
 );

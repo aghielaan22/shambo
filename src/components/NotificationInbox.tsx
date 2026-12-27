@@ -1,7 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Bell, CheckCheck, Clock, Pin, Plus, Trash2 } from 'lucide-react';
 import { Appearance, NotificationItem, NotificationPriority, TerminalPalette } from '../types';
-import { triggerHaptic } from '../lib/androidBridge';
+import {
+  hasNativeNotificationPermission,
+  requestNativeNotificationPermission,
+  triggerHaptic,
+} from '../lib/androidBridge';
 import { TerminalButton, TerminalCard, TerminalInput } from './TerminalCard';
 
 interface NotificationInboxProps {
@@ -38,9 +42,12 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
   const [draftTitle, setDraftTitle] = useState('');
   const [draftBody, setDraftBody] = useState('');
   const [draftPriority, setDraftPriority] = useState<NotificationPriority>('normal');
-  const [permState, setPermState] = useState<string>(() =>
-    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
-  );
+  const [permState, setPermState] = useState<string>(() => {
+    const native = hasNativeNotificationPermission();
+    if (native === true) return 'granted';
+    if (native === false) return 'default';
+    return typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+  });
 
   const now = Date.now();
 
@@ -65,8 +72,17 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
   const snoozedCount = notifications.filter((n) => Boolean(n.snoozedUntil && n.snoozedUntil > now)).length;
 
   const requestSystemPerm = async () => {
+    if (hasNativeNotificationPermission() !== null) {
+      requestNativeNotificationPermission();
+      onNotice('Allow notifications in the Android prompt or Settings, then return here.');
+      window.setTimeout(() => {
+        const next = hasNativeNotificationPermission();
+        if (next !== null) setPermState(next ? 'granted' : 'default');
+      }, 1500);
+      return;
+    }
     if (typeof Notification === 'undefined') {
-      onNotice('System notifications are unsupported in this browser.');
+      onNotice('System notifications require HTTPS or the Android APK.');
       return;
     }
     try {
@@ -113,7 +129,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
         palette={palette}
         action={
           <div className="flex flex-wrap items-center gap-1.5">
-            {permState === 'default' && (
+            {permState !== 'granted' && permState !== 'unsupported' && (
               <TerminalButton palette={palette} onClick={requestSystemPerm}>
                 <Bell size={13} />
                 Enable alerts

@@ -199,6 +199,11 @@ export interface Appearance {
   textWeight: number;
   tracking: number;
   spacing: number;
+  iconScale?: number;
+  buttonScale?: number;
+  highContrast?: boolean;
+  boldLabels?: boolean;
+  iconPack?: string;
   dock: DockStyle;
   dockOnTop: boolean;
   showBrand: boolean;

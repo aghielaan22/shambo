@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Send, Volume2, VolumeX, X } from 'lucide-react';
 import { TerminalPalette } from '../types';
 import { hasNativeMicPermission, requestNativeMicPermission } from '../lib/androidBridge';
@@ -23,6 +23,18 @@ interface OrbLog {
   reply: string;
 }
 
+interface SpeechRecogInstance {
+  lang: string;
+  interimResults: boolean;
+  continuous?: boolean;
+  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((ev?: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
 export const OmaracleOrb: React.FC<OmaracleOrbProps> = ({
   palette,
   batteryText,
@@ -38,8 +50,42 @@ export const OmaracleOrb: React.FC<OmaracleOrbProps> = ({
   const [listening, setListening] = useState(false);
   const [speakReplies, setSpeakReplies] = useState(false);
   const [draft, setDraft] = useState('');
-  const [status, setStatus] = useState('Ready · say or type a command');
+  const [status, setStatus] = useState('Ready · tap the orb or type a command');
   const [logs, setLogs] = useState<OrbLog[]>([]);
+
+  const recogRef = useRef<SpeechRecogInstance | null>(null);
+  const manualStopRef = useRef(false);
+  const mountedRef = useRef(true);
+  const retryTimerRef = useRef<number | null>(null);
+
+  const teardownRecognizer = useCallback((abortInstance = true) => {
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    const inst = recogRef.current;
+    recogRef.current = null;
+    if (inst) {
+      inst.onresult = null;
+      inst.onerror = null;
+      inst.onend = null;
+      try {
+        if (abortInstance) inst.abort();
+        else inst.stop();
+      } catch {
+        // Ignore recognizer stop errors
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      manualStopRef.current = true;
+      teardownRecognizer(true);
+    };
+  }, [teardownRecognizer]);
 
   const speak = useCallback(
     (text: string) => {
@@ -123,7 +169,101 @@ export const OmaracleOrb: React.FC<OmaracleOrbProps> = ({
     [batteryText, gymWeeklyText, networkText, onClose, onQuickFocus, onQuickWater, onRunCommand, onSearchPhotos, photoCount, speak]
   );
 
-  const startListening = () => {
+  const startFreshRecognition = useCallback(() => {
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecogInstance;
+      webkitSpeechRecognition?: new () => SpeechRecogInstance;
+    };
+    const SR = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!SR) {
+      setListening(false);
+      setStatus('Voice input is not supported in this WebView — type a command below.');
+      return;
+    }
+
+    try {
+      const recog = new SR();
+      recog.lang = 'en-US';
+      recog.interimResults = false;
+      recog.continuous = false;
+      manualStopRef.current = false;
+      recogRef.current = recog;
+
+      setListening(true);
+      setStatus('Listening… tap again to stop');
+
+      recog.onresult = (ev) => {
+        if (!mountedRef.current) return;
+        const transcript = ev.results?.[0]?.[0]?.transcript ?? '';
+        if (transcript) handleIntent(transcript);
+      };
+
+      recog.onerror = (ev) => {
+        if (recogRef.current === recog) {
+          recog.onresult = null;
+          recog.onerror = null;
+          recog.onend = null;
+          recogRef.current = null;
+        }
+        if (!mountedRef.current) return;
+        setListening(false);
+        const code = ev?.error ?? '';
+
+        if (code === 'aborted' && manualStopRef.current) {
+          manualStopRef.current = false;
+          setStatus('Stopped · tap the orb to speak again');
+          return;
+        }
+        manualStopRef.current = false;
+
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          requestNativeMicPermission();
+          setStatus('Microphone permission blocked — allow Mic in Android Settings → Apps → SHAMBO → Permissions.');
+        } else if (code === 'no-speech') {
+          setStatus('No speech detected — tap the orb to try again.');
+        } else if (code === 'aborted') {
+          setStatus('Mic reset — tap the orb to speak again.');
+        } else if (code === 'audio-capture') {
+          setStatus('Microphone busy — close other audio apps and tap to retry.');
+        } else if (code === 'network') {
+          setStatus('Speech recognition needs internet access — check connection or type below.');
+        } else {
+          setStatus(`Could not hear speech${code ? ` (${code})` : ''} — tap to retry or type below.`);
+        }
+      };
+
+      recog.onend = () => {
+        if (recogRef.current === recog) {
+          recog.onresult = null;
+          recog.onerror = null;
+          recog.onend = null;
+          recogRef.current = null;
+        }
+        if (!mountedRef.current) return;
+        setListening(false);
+        setStatus((prev) =>
+          prev.startsWith('Listening') ? 'Ready · tap the orb to speak again' : prev
+        );
+      };
+
+      recog.start();
+    } catch {
+      recogRef.current = null;
+      setListening(false);
+      setStatus('Mic is resetting — tap the orb again in a moment.');
+    }
+  }, [handleIntent]);
+
+  const toggleListening = () => {
+    // Graceful stop if currently listening (never leaves recognizer stuck in aborted state)
+    if (listening || recogRef.current) {
+      manualStopRef.current = true;
+      teardownRecognizer(true);
+      setListening(false);
+      setStatus('Stopped · tap the orb to speak again');
+      return;
+    }
+
     const micGranted = hasNativeMicPermission();
     if (micGranted === false) {
       requestNativeMicPermission();
@@ -131,61 +271,13 @@ export const OmaracleOrb: React.FC<OmaracleOrbProps> = ({
       return;
     }
 
-    const win = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: (ev?: { error?: string }) => void;
-        onend: () => void;
-        start: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: (ev?: { error?: string }) => void;
-        onend: () => void;
-        start: () => void;
-      };
-    };
-    const SR = win.SpeechRecognition ?? win.webkitSpeechRecognition;
-    if (!SR) {
-      setStatus('Voice input is not supported in this WebView — type a command below.');
-      return;
-    }
-    try {
-      const recog = new SR();
-      recog.lang = 'en-US';
-      recog.interimResults = false;
-      setListening(true);
-      setStatus('Listening… speak a command');
-      recog.onresult = (ev) => {
-        const transcript = ev.results?.[0]?.[0]?.transcript ?? '';
-        if (transcript) handleIntent(transcript);
-      };
-      recog.onerror = (ev) => {
-        setListening(false);
-        const code = ev?.error ?? '';
-        if (code === 'not-allowed' || code === 'service-not-allowed') {
-          requestNativeMicPermission();
-          setStatus('Microphone permission blocked — allow Mic in Android Settings → Apps → SHAMBO → Permissions.');
-        } else if (code === 'no-speech') {
-          setStatus('No speech detected — tap the orb and speak clearly.');
-        } else if (code === 'audio-capture') {
-          setStatus('Microphone busy or unavailable — close other audio apps and retry.');
-        } else if (code === 'network') {
-          setStatus('Speech recognition needs internet access — check connection or type below.');
-        } else {
-          setStatus(`Could not capture speech${code ? ` (${code})` : ''} — try typing below.`);
-        }
-      };
-      recog.onend = () => setListening(false);
-      recog.start();
-    } catch {
-      setListening(false);
-      setStatus('Microphone unavailable — check Android Mic permission.');
-    }
+    // Small reset tick so Android WebView always binds a clean SpeechRecognizer instance
+    if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
+    setStatus('Starting mic…');
+    retryTimerRef.current = window.setTimeout(() => {
+      retryTimerRef.current = null;
+      if (mountedRef.current) startFreshRecognition();
+    }, 110);
   };
 
   useEffect(() => {
@@ -213,16 +305,16 @@ export const OmaracleOrb: React.FC<OmaracleOrbProps> = ({
           color: palette.text,
         }}
       >
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="font-mono text-xs font-bold tracking-[0.18em]" style={{ color: palette.primary }}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="truncate font-mono text-xs font-bold tracking-[0.18em]" style={{ color: palette.primary }}>
               OMARACLE // LOCAL ORB
             </div>
             <div className="text-[11px]" style={{ color: palette.muted }}>
-              Offline voice-command popup · no cloud AI required
+              Offline voice-command popup · tap to start/stop
             </div>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               onClick={() => setSpeakReplies((v) => !v)}
@@ -242,9 +334,9 @@ export const OmaracleOrb: React.FC<OmaracleOrbProps> = ({
         <div className="flex flex-col items-center gap-3 py-2">
           <button
             type="button"
-            onClick={startListening}
-            aria-label={listening ? 'Listening' : 'Tap to speak'}
-            className="relative flex h-28 w-28 cursor-pointer items-center justify-center rounded-full border-2 transition-transform hover:scale-105"
+            onClick={toggleListening}
+            aria-label={listening ? 'Tap to stop listening' : 'Tap to speak'}
+            className="relative flex h-28 w-28 cursor-pointer items-center justify-center rounded-full border-2 transition-transform hover:scale-105 active:scale-95"
             style={{
               borderColor: palette.primary,
               background: `radial-gradient(circle at 35% 30%, ${palette.primary}55, ${palette.background} 72%)`,
@@ -322,7 +414,7 @@ export const OmaracleOrb: React.FC<OmaracleOrbProps> = ({
         )}
 
         <div className="text-center text-[10px]" style={{ color: palette.muted }}>
-          Note: Power-button assistant takeover & screen-tap agents require the native Android app.
+          Tap orb to start or stop cleanly. If speech resets, tap again immediately—no need to close.
         </div>
       </div>
     </div>

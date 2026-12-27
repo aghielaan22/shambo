@@ -1,7 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Appearance, BackdropStyle, TerminalPalette } from '../types';
 import { findArtWallpaper } from '../lib/artWallpapers';
+import { loadMediaDataUrl } from '../lib/mediaDb';
 import { hexToRgba } from '../lib/theme';
+
+export const CUSTOM_WALLPAPER_IDB_KEY = 'wallpaper:custom';
 
 interface BackdropCanvasProps {
   appearance: Appearance;
@@ -182,17 +185,39 @@ export function downloadMatchedWallpaperPng(palette: TerminalPalette, themeKey: 
 
 export const BackdropCanvas: React.FC<BackdropCanvasProps> = ({ appearance, palette }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [idbImage, setIdbImage] = useState<string>('');
 
   const activeArt = appearance.backdrop === BackdropStyle.ART ? findArtWallpaper(appearance.artWallpaperId) : null;
   const artCrop = activeArt?.cropScale ?? 1;
 
   useEffect(() => {
+    let active = true;
+    if (appearance.backdrop === BackdropStyle.IMAGE && appearance.backdropImage === `idb:${CUSTOM_WALLPAPER_IDB_KEY}`) {
+      void loadMediaDataUrl(CUSTOM_WALLPAPER_IDB_KEY).then((url) => {
+        if (active && url) setIdbImage(url);
+      });
+    } else if (appearance.backdrop !== BackdropStyle.IMAGE || !appearance.backdropImage) {
+      setIdbImage('');
+    }
+    return () => {
+      active = false;
+    };
+  }, [appearance.backdrop, appearance.backdropImage]);
+
+  const resolvedCustomImage =
+    appearance.backdrop === BackdropStyle.IMAGE
+      ? appearance.backdropImage?.startsWith('idb:')
+        ? idbImage
+        : appearance.backdropImage
+      : '';
+
+  useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     if (appearance.backdrop === BackdropStyle.ART) return;
-    if (appearance.backdrop === BackdropStyle.IMAGE && appearance.backdropImage) return;
+    if (appearance.backdrop === BackdropStyle.IMAGE && resolvedCustomImage) return;
     renderBackdropToCanvas(canvas, appearance.backdrop, palette, 960, 720);
-  }, [appearance.backdrop, appearance.backdropImage, palette]);
+  }, [appearance.backdrop, palette, resolvedCustomImage]);
 
   const zoomScale = artCrop + appearance.backdropZoom * 0.35;
 
@@ -209,9 +234,9 @@ export const BackdropCanvas: React.FC<BackdropCanvasProps> = ({ appearance, pale
             referrerPolicy="no-referrer"
             className="h-full w-full object-cover"
           />
-        ) : appearance.backdrop === BackdropStyle.IMAGE && appearance.backdropImage ? (
+        ) : resolvedCustomImage ? (
           <img
-            src={appearance.backdropImage}
+            src={resolvedCustomImage}
             alt=""
             referrerPolicy="no-referrer"
             className="h-full w-full object-cover"

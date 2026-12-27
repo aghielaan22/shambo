@@ -8,9 +8,15 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.Resources;
+import android.content.res.XmlResourceParser;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,32 +24,45 @@ import android.os.Environment;
 import android.os.StatFs;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.Base64;
 import android.util.DisplayMetrics;
+import android.util.LruCache;
 import android.view.Display;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
-import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.xmlpull.v1.XmlPullParser;
 
 public class MainActivity extends BridgeActivity {
+    private static final int BRIDGE_VERSION = 2;
     private static final int REQUEST_CODE_ROLE_HOME = 4107;
     private static final int REQUEST_CODE_RECORD_AUDIO = 4108;
+    private static final int REQUEST_CODE_POST_NOTIFICATIONS = 4109;
+
     private PermissionRequest pendingWebPermission;
+    private String pendingSharedText;
+    private final LruCache<String, String> iconCache = new LruCache<>(180);
+    private final Map<String, Map<String, String>> iconPackMaps = new HashMap<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -51,11 +70,15 @@ public class MainActivity extends BridgeActivity {
 
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         applyHighestRefreshRate();
+        captureSharedIntent(getIntent());
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
             webView.addJavascriptInterface(new ShamboNativeBridge(), "ShamboAndroid");
-            webView.setWebChromeClient(new WebChromeClient() {
+
+            // IMPORTANT: Extend BridgeWebChromeClient (NOT raw WebChromeClient) so Capacitor's
+            // file chooser (<input type="file"> for wallpapers, Lumen photos, and backups) keeps working.
+            webView.setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
                 @Override
                 public void onPermissionRequest(final PermissionRequest request) {
                     runOnUiThread(() -> {
@@ -77,7 +100,7 @@ public class MainActivity extends BridgeActivity {
                                 );
                             }
                         } else {
-                            request.deny();
+                            super.onPermissionRequest(request);
                         }
                     });
                 }
@@ -96,9 +119,37 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureSharedIntent(intent);
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
         applyHighestRefreshRate();
+    }
+
+    private void captureSharedIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        String type = intent.getType();
+        if (Intent.ACTION_SEND.equals(action) && type != null && type.startsWith("text/")) {
+            String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+            String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+            StringBuilder sb = new StringBuilder();
+            if (subject != null && !subject.trim().isEmpty()) {
+                sb.append(subject.trim());
+            }
+            if (text != null && !text.trim().isEmpty()) {
+                if (sb.length() > 0) sb.append("\n");
+                sb.append(text.trim());
+            }
+            if (sb.length() > 0) {
+                pendingSharedText = sb.toString();
+            }
+        }
     }
 
     @Override
@@ -156,6 +207,15 @@ public class MainActivity extends BridgeActivity {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
+    private boolean hasNotificationPermissionInternal() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            boolean runtime = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    == PackageManager.PERMISSION_GRANTED;
+            return runtime && NotificationManagerCompat.from(this).areNotificationsEnabled();
+        }
+        return NotificationManagerCompat.from(this).areNotificationsEnabled();
+    }
+
     private boolean checkIsDefaultLauncher() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             RoleManager roleManager = getSystemService(RoleManager.class);
@@ -185,6 +245,23 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void launchNotificationSettings() {
+        try {
+            Intent intent = new Intent();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                intent.setAction(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            } else {
+                intent.setAction(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                intent.setData(Uri.fromParts("package", getPackageName(), null));
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception ignored) {
+            // Ignore
+        }
+    }
+
     private String readNetworkType() {
         try {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -206,10 +283,73 @@ public class MainActivity extends BridgeActivity {
         return "Online";
     }
 
+    private String drawableToDataUrl(Drawable drawable, int sizePx) {
+        if (drawable == null) return "";
+        try {
+            Bitmap bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            drawable.setBounds(0, 0, sizePx, sizePx);
+            drawable.draw(canvas);
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            bitmap.compress(Bitmap.CompressFormat.PNG, 90, baos);
+            String encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+            bitmap.recycle();
+            return "data:image/png;base64," + encoded;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private Map<String, String> loadIconPackMap(String packPkg) {
+        Map<String, String> cached = iconPackMaps.get(packPkg);
+        if (cached != null) return cached;
+        Map<String, String> map = new HashMap<>();
+        try {
+            PackageManager pm = getPackageManager();
+            Resources res = pm.getResourcesForApplication(packPkg);
+            int xmlId = res.getIdentifier("appfilter", "xml", packPkg);
+            XmlPullParser parser = null;
+            if (xmlId != 0) {
+                XmlResourceParser xrp = res.getXml(xmlId);
+                parser = xrp;
+            }
+            if (parser != null) {
+                int eventType = parser.getEventType();
+                while (eventType != XmlPullParser.END_DOCUMENT) {
+                    if (eventType == XmlPullParser.START_TAG && "item".equals(parser.getName())) {
+                        String component = parser.getAttributeValue(null, "component");
+                        String drawableName = parser.getAttributeValue(null, "drawable");
+                        if (component != null && drawableName != null && component.startsWith("ComponentInfo{")) {
+                            String inner = component.substring("ComponentInfo{".length());
+                            int slash = inner.indexOf('/');
+                            if (slash > 0) {
+                                String pkg = inner.substring(0, slash);
+                                if (!map.containsKey(pkg)) {
+                                    map.put(pkg, drawableName);
+                                }
+                            }
+                            map.put(inner.replace("}", ""), drawableName);
+                        }
+                    }
+                    eventType = parser.next();
+                }
+            }
+        } catch (Exception ignored) {
+            // Return partial/empty map safely
+        }
+        iconPackMaps.put(packPkg, map);
+        return map;
+    }
+
     private final class ShamboNativeBridge {
         @JavascriptInterface
         public boolean isAvailable() {
             return true;
+        }
+
+        @JavascriptInterface
+        public int getBridgeVersion() {
+            return BRIDGE_VERSION;
         }
 
         @JavascriptInterface
@@ -264,6 +404,77 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public boolean hasNotificationPermission() {
+            return hasNotificationPermissionInternal();
+        }
+
+        @JavascriptInterface
+        public void requestNotificationPermission() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        && ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    ActivityCompat.requestPermissions(
+                        MainActivity.this,
+                        new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                        REQUEST_CODE_POST_NOTIFICATIONS
+                    );
+                } else {
+                    launchNotificationSettings();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openNotificationSettings() {
+            runOnUiThread(MainActivity.this::launchNotificationSettings);
+        }
+
+        @JavascriptInterface
+        public boolean shareText(String title, String text, String url) {
+            try {
+                StringBuilder body = new StringBuilder();
+                if (text != null && !text.trim().isEmpty()) body.append(text.trim());
+                if (url != null && !url.trim().isEmpty()) {
+                    if (body.length() > 0) body.append("\n");
+                    body.append(url.trim());
+                }
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                if (title != null && !title.trim().isEmpty()) {
+                    send.putExtra(Intent.EXTRA_SUBJECT, title.trim());
+                }
+                send.putExtra(Intent.EXTRA_TEXT, body.toString());
+                Intent chooser = Intent.createChooser(send, title != null && !title.isEmpty() ? title : "Share");
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(chooser);
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public String consumePendingSharedText() {
+            String out = pendingSharedText;
+            pendingSharedText = null;
+            return out != null ? out : "";
+        }
+
+        @JavascriptInterface
+        public boolean openExternalUrl(String url) {
+            if (url == null || url.trim().isEmpty()) return false;
+            try {
+                Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()));
+                view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(view);
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
         public String getDeviceInfoJson() {
             JSONObject obj = new JSONObject();
             try {
@@ -280,8 +491,9 @@ public class MainActivity extends BridgeActivity {
                 obj.put("networkType", readNetworkType());
                 obj.put("isDefaultLauncher", checkIsDefaultLauncher());
                 obj.put("micGranted", hasMicPermissionInternal());
+                obj.put("notifGranted", hasNotificationPermissionInternal());
+                obj.put("bridgeVersion", BRIDGE_VERSION);
 
-                // Screen & refresh rate
                 Display display = getDisplaySafe();
                 DisplayMetrics dm = getResources().getDisplayMetrics();
                 obj.put("screenWidth", dm.widthPixels);
@@ -298,7 +510,6 @@ public class MainActivity extends BridgeActivity {
                     obj.put("maxRefreshRate", Math.round(maxHz));
                 }
 
-                // Real RAM
                 ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
                 if (am != null) {
                     ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
@@ -308,12 +519,10 @@ public class MainActivity extends BridgeActivity {
                     obj.put("ramLow", mi.lowMemory);
                 }
 
-                // Real internal storage
                 StatFs stat = new StatFs(Environment.getDataDirectory().getPath());
                 obj.put("storageTotalBytes", stat.getTotalBytes());
                 obj.put("storageAvailBytes", stat.getAvailableBytes());
 
-                // Real battery stats
                 Intent bat = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
                 if (bat != null) {
                     int level = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
@@ -375,6 +584,95 @@ public class MainActivity extends BridgeActivity {
                 // Return empty array on failure
             }
             return arr.toString();
+        }
+
+        @JavascriptInterface
+        public String getAppIcon(String packageName) {
+            if (packageName == null || packageName.trim().isEmpty()) return "";
+            String key = "sys:" + packageName.trim();
+            String cached = iconCache.get(key);
+            if (cached != null) return cached;
+            try {
+                Drawable d = getPackageManager().getApplicationIcon(packageName.trim());
+                String dataUrl = drawableToDataUrl(d, 96);
+                if (!dataUrl.isEmpty()) iconCache.put(key, dataUrl);
+                return dataUrl;
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public String getIconPacksJson() {
+            JSONArray arr = new JSONArray();
+            String[] actions = new String[]{
+                "org.adw.launcher.THEMES",
+                "com.novalauncher.THEME",
+                "com.anddoes.launcher.THEME",
+                "com.teslacoilsw.launcher.THEME",
+                "com.gau.go.launcherex.theme",
+                "app.lawnchair.icons.THEMED_ICON"
+            };
+            try {
+                PackageManager pm = getPackageManager();
+                Set<String> seen = new HashSet<>();
+                List<JSONObject> list = new ArrayList<>();
+                for (String action : actions) {
+                    Intent intent = new Intent(action);
+                    List<ResolveInfo> resolved = pm.queryIntentActivities(intent, 0);
+                    for (ResolveInfo ri : resolved) {
+                        if (ri.activityInfo == null) continue;
+                        String pkg = ri.activityInfo.packageName;
+                        if (pkg == null || seen.contains(pkg)) continue;
+                        seen.add(pkg);
+                        CharSequence labelCs = ri.loadLabel(pm);
+                        String label = labelCs != null ? labelCs.toString().trim() : pkg;
+                        JSONObject item = new JSONObject();
+                        item.put("packageName", pkg);
+                        item.put("label", label.isEmpty() ? pkg : label);
+                        list.add(item);
+                    }
+                }
+                Collections.sort(list, Comparator.comparing(o -> o.optString("label", "").toLowerCase()));
+                for (JSONObject item : list) arr.put(item);
+            } catch (Exception ignored) {
+                // Return empty safely
+            }
+            return arr.toString();
+        }
+
+        @JavascriptInterface
+        public String getAppIconFromPack(String packPackageName, String appPackageName) {
+            if (packPackageName == null || packPackageName.trim().isEmpty()) {
+                return getAppIcon(appPackageName);
+            }
+            if (appPackageName == null || appPackageName.trim().isEmpty()) return "";
+            String packPkg = packPackageName.trim();
+            String appPkg = appPackageName.trim();
+            String key = "pack:" + packPkg + ":" + appPkg;
+            String cached = iconCache.get(key);
+            if (cached != null) return cached;
+
+            try {
+                Map<String, String> map = loadIconPackMap(packPkg);
+                String drawableName = map.get(appPkg);
+                if (drawableName != null && !drawableName.isEmpty()) {
+                    Resources res = getPackageManager().getResourcesForApplication(packPkg);
+                    int resId = res.getIdentifier(drawableName, "drawable", packPkg);
+                    if (resId == 0) resId = res.getIdentifier(drawableName, "mipmap", packPkg);
+                    if (resId != 0) {
+                        Drawable d = res.getDrawable(resId, null);
+                        String dataUrl = drawableToDataUrl(d, 96);
+                        if (!dataUrl.isEmpty()) {
+                            iconCache.put(key, dataUrl);
+                            return dataUrl;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                // Fall back to original icon
+            }
+            return getAppIcon(appPkg);
         }
 
         @JavascriptInterface

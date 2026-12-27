@@ -8,6 +8,7 @@ import {
   TerminalPalette,
 } from '../types';
 import {
+  getNativeBridgeVersion,
   isDefaultHomeLauncher,
   isNativeLauncherBridgeAvailable,
   openHomeAppSettings,
@@ -256,12 +257,14 @@ export const AndroidPackagingCard: React.FC<{
   onNotice: (msg: string) => void;
 }> = ({ appearance, palette, onNotice }) => {
   const [bridgeAvailable, setBridgeAvailable] = useState(() => isNativeLauncherBridgeAvailable());
+  const [bridgeVersion, setBridgeVersion] = useState(() => getNativeBridgeVersion());
   const [defaultHome, setDefaultHome] = useState(() => isDefaultHomeLauncher());
 
   useEffect(() => {
     const refresh = () => {
       const avail = isNativeLauncherBridgeAvailable();
       setBridgeAvailable(avail);
+      setBridgeVersion(avail ? getNativeBridgeVersion() : 0);
       setDefaultHome(avail && isDefaultHomeLauncher());
     };
     window.addEventListener('focus', refresh);
@@ -297,10 +300,26 @@ export const AndroidPackagingCard: React.FC<{
   };
 
   const steps = [
-    { label: '01. Web build & offline service worker', status: 'Ready' },
-    { label: '02. Full AndroidManifest.xml (HOME + DEFAULT)', status: 'android-overrides/' },
-    { label: '03. MainActivity.java (RoleManager bridge)', status: 'android-overrides/' },
-    { label: '04. Set as default home app on phone', status: defaultHome ? 'Active' : bridgeAvailable ? 'Tap below' : 'After APK' },
+    {
+      label: '01. Web build & offline service worker',
+      status: 'Ready',
+      ok: true,
+    },
+    {
+      label: '02. AndroidManifest.xml (HOME + Share Target)',
+      status: defaultHome || bridgeVersion >= 2 ? 'Applied' : bridgeAvailable ? 'Update v2' : 'Copy file',
+      ok: defaultHome || bridgeVersion >= 2,
+    },
+    {
+      label: '03. MainActivity.java (Icons, Files, Share, 120Hz)',
+      status: bridgeVersion >= 2 ? 'Active v2' : bridgeAvailable ? 'Update v2' : 'Copy file',
+      ok: bridgeVersion >= 2,
+    },
+    {
+      label: '04. Set as default home app on phone',
+      status: defaultHome ? 'Active' : bridgeAvailable ? 'Tap above' : 'After APK',
+      ok: defaultHome,
+    },
   ];
 
   const statusLabel = defaultHome ? 'DEFAULT HOME' : bridgeAvailable ? 'NOT DEFAULT' : 'APK REQUIRED';
@@ -315,8 +334,8 @@ export const AndroidPackagingCard: React.FC<{
           backgroundColor: `${palette.background}70`,
         }}
       >
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2 font-mono text-xs font-bold" style={{ color: palette.text }}>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold" style={{ color: palette.text }}>
             <Home size={14} style={{ color: statusColor }} />
             <span>Main launcher role</span>
             <span
@@ -327,11 +346,13 @@ export const AndroidPackagingCard: React.FC<{
             </span>
           </div>
           <p className="text-[11px] leading-snug" style={{ color: palette.muted }}>
-            {defaultHome
-              ? 'SHAMBO is active as your default Android home screen.'
+            {defaultHome && bridgeVersion >= 2
+              ? 'SHAMBO is active as your default launcher with native v2 bridge (file picker, real icons, icon packs, notifications & share).'
+              : defaultHome
+              ? 'SHAMBO is your default home screen. Copy the updated android-overrides/ files and rebuild to unlock wallpaper picker, real app icons, Cuscon icon packs, notifications & share target.'
               : bridgeAvailable
               ? 'Tap Set as default home to register SHAMBO as your main launcher.'
-              : 'Copy android-overrides/AndroidManifest.xml and MainActivity.java into android/app/src/main/ so SHAMBO appears in Android Default Home app settings.'}
+              : 'Copy android-overrides/AndroidManifest.xml and MainActivity.java into android/app/src/main/ before building your APK in Android Studio.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -350,11 +371,11 @@ export const AndroidPackagingCard: React.FC<{
 
       <div className="grid gap-1.5 border-y py-3 text-xs sm:grid-cols-2" style={{ borderColor: palette.line }}>
         {steps.map((s) => (
-          <div key={s.label} className="flex items-center justify-between gap-2">
-            <span style={{ color: palette.text }}>{s.label}</span>
+          <div key={s.label} className="flex min-w-0 items-center justify-between gap-2">
+            <span className="truncate" style={{ color: palette.text }}>{s.label}</span>
             <span
-              className="shrink-0 text-[11px]"
-              style={{ color: s.status === 'Ready' || s.status === 'Active' ? palette.primary : palette.muted }}
+              className="shrink-0 font-mono text-[11px] font-semibold"
+              style={{ color: s.ok ? palette.primary : palette.muted }}
             >
               {s.status}
             </span>

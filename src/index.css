@@ -13,6 +13,8 @@
   --shambo-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   --shambo-font-serif: 'Lora', Georgia, serif;
   --shambo-font-hand: 'Caveat', cursive;
+  --shambo-icon-scale: 1;
+  --shambo-button-scale: 1;
 }
 
 * {
@@ -53,6 +55,21 @@ html.shambo-eink-mono {
 
 html.shambo-eink-paper {
   filter: grayscale(0.9) sepia(0.2) contrast(1.04) brightness(0.98);
+}
+
+html.shambo-high-contrast section,
+html.shambo-high-contrast button,
+html.shambo-high-contrast input,
+html.shambo-high-contrast select {
+  border-width: 1.5px;
+}
+
+html.shambo-bold-labels button,
+html.shambo-bold-labels label,
+html.shambo-bold-labels h1,
+html.shambo-bold-labels h2,
+html.shambo-bold-labels h3 {
+  font-weight: 700;
 }
 
 button:focus-visible,

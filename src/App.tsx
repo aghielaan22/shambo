@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  getRedirectResult,
+  onAuthStateChanged,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -40,8 +50,10 @@ import {
   WidgetPlacement,
 } from './types';
 import {
+  consumePendingSharedText,
   getNativeInstalledApps,
   hasNativeMicPermission,
+  isNativeLauncherBridgeAvailable,
   launchNativeApp,
   requestNativeMicPermission,
   triggerHaptic,
@@ -179,6 +191,8 @@ export function App() {
   const [activeHomePage, setActiveHomePage] = useState(0);
   const [promptDraft, setPromptDraft] = useState('');
   const [listeningVoice, setListeningVoice] = useState(false);
+  const voiceRecogRef = useRef<{ abort: () => void; stop: () => void; onresult: unknown; onerror: unknown; onend: unknown } | null>(null);
+  const voiceManualStopRef = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [omaracleOpen, setOmaracleOpen] = useState(false);
   const [wheelOpen, setWheelOpen] = useState(false);
@@ -284,8 +298,11 @@ export function App() {
     }
   }, [flashNotice, store]);
 
-  // Firebase Auth readiness gate + initial pull & live listener for remote devices
+  // Firebase Auth readiness gate + web redirect completion
   useEffect(() => {
+    void getRedirectResult(auth).catch(() => {
+      // Ignore redirect errors when no redirect flow was active
+    });
     const unsub = onAuthStateChanged(auth, (u) => {
       setCloudUser(u);
       setAuthReady(true);
@@ -295,7 +312,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!authReady || !cloudUser) return;
+    if (!authReady || !cloudUser || !cloudUser.emailVerified) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -379,7 +396,7 @@ export function App() {
 
   // Debounced selective auto-push (skips unchanged slices and remote echoes)
   useEffect(() => {
-    if (!authReady || !cloudUser || !cloudPrefs.autoSync || applyingRemoteRef.current) return;
+    if (!authReady || !cloudUser || !cloudUser.emailVerified || !cloudPrefs.autoSync || applyingRemoteRef.current) return;
     const handle = window.setTimeout(() => {
       if (applyingRemoteRef.current) return;
       const changed: { id: SyncSliceId; payload: Record<string, unknown>; hash: string }[] = [];
@@ -417,9 +434,86 @@ export function App() {
       await signInWithPopup(auth, googleProvider);
       flashNotice('Signed in with Google — syncing SHAMBO.');
     } catch (err) {
-      setCloudError(err instanceof Error && err.message.includes('popup-closed') ? null : 'Google sign-in was cancelled or blocked.');
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('popup-closed')) {
+        setCloudError(null);
+        return;
+      }
+      if (isNativeLauncherBridgeAvailable()) {
+        setCloudError('Android WebView blocks Google sign-in popups (“requested action is invalid”). Use Email & Password above to sync inside the APK.');
+        return;
+      }
+      if (msg.includes('popup-blocked')) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch {
+          setCloudError('Popup was blocked — allow popups or use Email & Password sign-in.');
+          return;
+        }
+      }
+      setCloudError('Google sign-in failed — try Email & Password sign-in.');
     }
   }, [flashNotice]);
+
+  const handleCloudEmailSignIn = useCallback(
+    async (email: string, password: string) => {
+      setCloudError(null);
+      try {
+        const cred = await signInWithEmailAndPassword(auth, email, password);
+        if (!cred.user.emailVerified) {
+          flashNotice('Signed in — please click your email verification link to unlock sync.');
+        } else {
+          flashNotice('Signed in — syncing SHAMBO.');
+        }
+      } catch (err) {
+        const code = (err as { code?: string })?.code ?? '';
+        if (code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found')) {
+          setCloudError('Wrong email or password — or tap Create account first.');
+        } else if (code.includes('too-many-requests')) {
+          setCloudError('Too many attempts — wait a moment and try again.');
+        } else if (code.includes('operation-not-allowed')) {
+          setCloudError('Enable Email/Password in Firebase Console → Authentication → Sign-in method.');
+        } else {
+          setCloudError('Could not sign in — check your email, password, and connection.');
+        }
+      }
+    },
+    [flashNotice]
+  );
+
+  const handleCloudEmailSignUp = useCallback(
+    async (email: string, password: string) => {
+      setCloudError(null);
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email, password);
+        await sendEmailVerification(cred.user);
+        flashNotice('Account created! Check your email inbox to verify before syncing.');
+      } catch (err) {
+        const code = (err as { code?: string })?.code ?? '';
+        if (code.includes('email-already-in-use')) {
+          setCloudError('That email already has an account — switch to Sign in.');
+        } else if (code.includes('weak-password')) {
+          setCloudError('Choose a stronger password (at least 6 characters).');
+        } else if (code.includes('operation-not-allowed')) {
+          setCloudError('Enable Email/Password in Firebase Console → Authentication → Sign-in method.');
+        } else {
+          setCloudError('Could not create account — check your email and internet connection.');
+        }
+      }
+    },
+    [flashNotice]
+  );
+
+  const handleResendVerification = useCallback(async () => {
+    if (!cloudUser) return;
+    try {
+      await sendEmailVerification(cloudUser);
+      flashNotice(`Verification link re-sent to ${cloudUser.email}.`);
+    } catch {
+      setCloudError('Could not send verification email right now — try again shortly.');
+    }
+  }, [cloudUser, flashNotice]);
 
   const handleCloudSignOut = useCallback(async () => {
     await signOut(auth);
@@ -479,7 +573,7 @@ export function App() {
     }
   }, [cloudPrefs.flags, cloudUser, flashNotice]);
 
-  // Sync CSS theme variables, adaptive icon tint attribute, and PWA theme-color meta
+  // Sync CSS theme variables, accessibility sizing, icon tint, and PWA theme-color meta
   useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty('--shambo-bg', palette.background);
@@ -490,11 +584,27 @@ export function App() {
     root.style.setProperty('--shambo-muted', palette.muted);
     root.style.setProperty('--shambo-line', palette.line);
     root.style.setProperty('--shambo-hover', hoverSurface(palette));
+    root.style.setProperty('--shambo-icon-scale', String(store.appearance.iconScale ?? 1));
+    root.style.setProperty('--shambo-button-scale', String(store.appearance.buttonScale ?? 1));
+    root.style.fontSize = `${Math.round(16 * (0.82 + (store.appearance.textScale ?? 0.42) * 0.56))}px`;
+    root.style.letterSpacing = `${(((store.appearance.tracking ?? 0.3) - 0.3) * 0.08).toFixed(3)}em`;
+    root.classList.toggle('shambo-high-contrast', Boolean(store.appearance.highContrast));
+    root.classList.toggle('shambo-bold-labels', Boolean(store.appearance.boldLabels));
     root.dataset.iconTint = store.appearance.iconTint ?? IconTintMode.ORIGINAL;
     root.style.fontFamily = resolveFontFamily(store.appearance.font);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', palette.background);
-  }, [palette, store.appearance.font, store.appearance.iconTint]);
+  }, [
+    palette,
+    store.appearance.boldLabels,
+    store.appearance.buttonScale,
+    store.appearance.font,
+    store.appearance.highContrast,
+    store.appearance.iconScale,
+    store.appearance.iconTint,
+    store.appearance.textScale,
+    store.appearance.tracking,
+  ]);
 
   // Timer tick for Today card
   useEffect(() => {
@@ -1018,6 +1128,23 @@ export function App() {
   );
 
   const startVoicePrompt = () => {
+    // Toggle off cleanly if already listening
+    if (voiceRecogRef.current) {
+      voiceManualStopRef.current = true;
+      const active = voiceRecogRef.current;
+      voiceRecogRef.current = null;
+      active.onresult = null;
+      active.onerror = null;
+      active.onend = null;
+      try {
+        active.abort();
+      } catch {
+        // Ignore abort errors
+      }
+      setListeningVoice(false);
+      return;
+    }
+
     const micGranted = hasNativeMicPermission();
     if (micGranted === false) {
       requestNativeMicPermission();
@@ -1025,8 +1152,24 @@ export function App() {
       return;
     }
     const win = window as unknown as {
-      SpeechRecognition?: new () => { lang: string; onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onerror: (ev?: { error?: string }) => void; onend: () => void; start: () => void };
-      webkitSpeechRecognition?: new () => { lang: string; onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onerror: (ev?: { error?: string }) => void; onend: () => void; start: () => void };
+      SpeechRecognition?: new () => {
+        lang: string;
+        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: ((ev?: { error?: string }) => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+        abort: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: ((ev?: { error?: string }) => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+        abort: () => void;
+      };
     };
     const SR = win.SpeechRecognition ?? win.webkitSpeechRecognition;
     if (!SR) {
@@ -1034,8 +1177,10 @@ export function App() {
       return;
     }
     try {
+      voiceManualStopRef.current = false;
       const recog = new SR();
       recog.lang = 'en-US';
+      voiceRecogRef.current = recog;
       setListeningVoice(true);
       recog.onresult = (ev) => {
         const transcript = ev.results?.[0]?.[0]?.transcript ?? '';
@@ -1045,8 +1190,14 @@ export function App() {
         }
       };
       recog.onerror = (ev) => {
+        const wasManual = voiceManualStopRef.current;
+        voiceRecogRef.current = null;
+        recog.onresult = null;
+        recog.onerror = null;
+        recog.onend = null;
         setListeningVoice(false);
         const code = ev?.error ?? '';
+        if (code === 'aborted' && wasManual) return;
         if (code === 'not-allowed' || code === 'service-not-allowed') {
           requestNativeMicPermission();
           flashNotice('Mic blocked — allow Microphone in Settings → Apps → SHAMBO → Permissions.');
@@ -1054,13 +1205,20 @@ export function App() {
           flashNotice('No speech detected — tap Mic and speak clearly.');
         } else if (code === 'network') {
           flashNotice('Speech recognition needs internet access.');
-        } else {
+        } else if (code !== 'aborted') {
           flashNotice(`Could not capture voice${code ? ` (${code})` : ''}.`);
         }
       };
-      recog.onend = () => setListeningVoice(false);
+      recog.onend = () => {
+        voiceRecogRef.current = null;
+        recog.onresult = null;
+        recog.onerror = null;
+        recog.onend = null;
+        setListeningVoice(false);
+      };
       recog.start();
     } catch {
+      voiceRecogRef.current = null;
       setListeningVoice(false);
       flashNotice('Microphone unavailable — check Android Mic permission.');
     }
@@ -1240,6 +1398,34 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Receive native Android ACTION_SEND shared text when opened or resumed via Share menu
+  useEffect(() => {
+    const pullNativeShare = () => {
+      const incoming = consumePendingSharedText();
+      if (!incoming) return;
+      const item: SavedItem = {
+        id: `share-${Date.now()}`,
+        kind: ItemKind.NOTE,
+        title: incoming.split('\n')[0].slice(0, 72) || 'Shared Capture',
+        body: incoming,
+        category: 'Share',
+        workspaceId: store.workspaces.activeId,
+        suggestion: '',
+        dueOn: '',
+        createdAt: Date.now(),
+        tags: ['shared'],
+        suggestedTags: [],
+        sourceItemId: '',
+      };
+      setStore((s) => ({ ...s, workspaces: { ...s.workspaces, items: [item, ...s.workspaces.items] } }));
+      setFeaturePage({ type: 'item', id: item.id });
+      flashNotice('Saved shared text from Android into your active workspace.');
+    };
+    pullNativeShare();
+    window.addEventListener('focus', pullNativeShare);
+    return () => window.removeEventListener('focus', pullNativeShare);
+  }, [flashNotice, store.workspaces.activeId]);
+
   const favorites = useMemo(
     () =>
       store.dockFavorites
@@ -1355,7 +1541,7 @@ export function App() {
   // Full-screen overlays
   if (overlay === LauncherOverlay.APPEARANCE) {
     return (
-      <div className="relative min-h-screen">
+      <div className="relative min-h-dvh w-full max-w-full overflow-x-hidden">
         <BackdropCanvas appearance={store.appearance} palette={palette} />
         <AppearanceStudio
           appearance={store.appearance}
@@ -2066,6 +2252,9 @@ export function App() {
                     error: cloudError,
                     flags: cloudPrefs.flags,
                     onSignIn: () => { void handleCloudSignIn(); },
+                    onEmailSignIn: (email, password) => { void handleCloudEmailSignIn(email, password); },
+                    onEmailSignUp: (email, password) => { void handleCloudEmailSignUp(email, password); },
+                    onResendVerification: () => { void handleResendVerification(); },
                     onSignOut: () => { void handleCloudSignOut(); },
                     onToggleAutoSync: (autoSync) => setCloudPrefs((p) => ({ ...p, autoSync })),
                     onToggleFlag: (key) =>
@@ -2242,15 +2431,48 @@ export function App() {
                 <InstantSearchHome
                   appearance={store.appearance}
                   palette={palette}
-                  apps={DEFAULT_APPS}
+                  apps={(() => {
+                    const seen = new Set<string>();
+                    return [...phoneApps, ...DEFAULT_APPS].filter((a) => {
+                      const k = a.packageName || a.component;
+                      if (seen.has(k)) return false;
+                      seen.add(k);
+                      return true;
+                    });
+                  })()}
                   workspaces={store.workspaces}
                   lumen={store.lumen}
                   essays={store.essays}
                   gym={store.gym}
                   batteryText={readings.batteryText}
+                  networkText={readings.networkText}
+                  widgets={homeWidgets}
+                  pins={homePins}
+                  money={store.money}
+                  unlocksToday={store.petState.unlocksToday}
+                  unlockGoal={store.petSettings.dailyUnlockGoal}
                   onLaunchApp={launchApp}
                   onCommand={(cmd) => runCommand(cmd, false)}
                   onOpenItem={(id) => setFeaturePage({ type: 'item', id })}
+                  onToggleEssayFavorite={(essayId) =>
+                    setStore((s) => ({
+                      ...s,
+                      essays: s.essays.map((e) => (e.id === essayId ? { ...e, favorite: !e.favorite } : e)),
+                    }))
+                  }
+                  onLogWater={(delta) =>
+                    setStore((s) => {
+                      const today = todayIsoDate();
+                      const nextCount = Math.max(0, (s.gym.waterCupsByDate[today] ?? 0) + delta);
+                      return {
+                        ...s,
+                        gym: {
+                          ...s.gym,
+                          waterCupsByDate: { ...s.gym.waterCupsByDate, [today]: nextCount },
+                        },
+                      };
+                    })
+                  }
                   onNotice={flashNotice}
                 />
               ) : homeFace === HomeFace.TERMINAL ? (
@@ -2262,7 +2484,38 @@ export function App() {
                   workspaces={store.workspaces}
                   batteryText={readings.batteryText}
                   networkText={readings.networkText}
+                  widgets={homeWidgets}
+                  folders={store.folders}
+                  pins={homePins}
+                  money={store.money}
+                  essays={store.essays}
+                  unlocksToday={store.petState.unlocksToday}
+                  unlockGoal={store.petSettings.dailyUnlockGoal}
+                  petSettings={store.petSettings}
+                  petState={store.petState}
                   onCommand={(cmd) => runCommand(cmd, false)}
+                  onOpenFolder={(folderId) => setFolderModal({ folderId })}
+                  onOpenPet={() => setFeaturePage({ type: 'pet' })}
+                  onOpenWidgets={() => setFeaturePage({ type: 'widgets_store' })}
+                  onToggleEssayFavorite={(essayId) =>
+                    setStore((s) => ({
+                      ...s,
+                      essays: s.essays.map((e) => (e.id === essayId ? { ...e, favorite: !e.favorite } : e)),
+                    }))
+                  }
+                  onLogWater={(delta) =>
+                    setStore((s) => {
+                      const today = todayIsoDate();
+                      const nextCount = Math.max(0, (s.gym.waterCupsByDate[today] ?? 0) + delta);
+                      return {
+                        ...s,
+                        gym: {
+                          ...s.gym,
+                          waterCupsByDate: { ...s.gym.waterCupsByDate, [today]: nextCount },
+                        },
+                      };
+                    })
+                  }
                 />
               ) : homeFace === HomeFace.BAUHAUS ? (
                 <BauhausFaceView
@@ -2273,7 +2526,38 @@ export function App() {
                   workspaces={store.workspaces}
                   batteryText={readings.batteryText}
                   networkText={readings.networkText}
+                  widgets={homeWidgets}
+                  folders={store.folders}
+                  pins={homePins}
+                  money={store.money}
+                  essays={store.essays}
+                  unlocksToday={store.petState.unlocksToday}
+                  unlockGoal={store.petSettings.dailyUnlockGoal}
+                  petSettings={store.petSettings}
+                  petState={store.petState}
                   onCommand={(cmd) => runCommand(cmd, false)}
+                  onOpenFolder={(folderId) => setFolderModal({ folderId })}
+                  onOpenPet={() => setFeaturePage({ type: 'pet' })}
+                  onOpenWidgets={() => setFeaturePage({ type: 'widgets_store' })}
+                  onToggleEssayFavorite={(essayId) =>
+                    setStore((s) => ({
+                      ...s,
+                      essays: s.essays.map((e) => (e.id === essayId ? { ...e, favorite: !e.favorite } : e)),
+                    }))
+                  }
+                  onLogWater={(delta) =>
+                    setStore((s) => {
+                      const today = todayIsoDate();
+                      const nextCount = Math.max(0, (s.gym.waterCupsByDate[today] ?? 0) + delta);
+                      return {
+                        ...s,
+                        gym: {
+                          ...s.gym,
+                          waterCupsByDate: { ...s.gym.waterCupsByDate, [today]: nextCount },
+                        },
+                      };
+                    })
+                  }
                 />
               ) : homeFace === HomeFace.MANGA ? (
                 <MangaFaceView
@@ -2284,7 +2568,38 @@ export function App() {
                   workspaces={store.workspaces}
                   batteryText={readings.batteryText}
                   networkText={readings.networkText}
+                  widgets={homeWidgets}
+                  folders={store.folders}
+                  pins={homePins}
+                  money={store.money}
+                  essays={store.essays}
+                  unlocksToday={store.petState.unlocksToday}
+                  unlockGoal={store.petSettings.dailyUnlockGoal}
+                  petSettings={store.petSettings}
+                  petState={store.petState}
                   onCommand={(cmd) => runCommand(cmd, false)}
+                  onOpenFolder={(folderId) => setFolderModal({ folderId })}
+                  onOpenPet={() => setFeaturePage({ type: 'pet' })}
+                  onOpenWidgets={() => setFeaturePage({ type: 'widgets_store' })}
+                  onToggleEssayFavorite={(essayId) =>
+                    setStore((s) => ({
+                      ...s,
+                      essays: s.essays.map((e) => (e.id === essayId ? { ...e, favorite: !e.favorite } : e)),
+                    }))
+                  }
+                  onLogWater={(delta) =>
+                    setStore((s) => {
+                      const today = todayIsoDate();
+                      const nextCount = Math.max(0, (s.gym.waterCupsByDate[today] ?? 0) + delta);
+                      return {
+                        ...s,
+                        gym: {
+                          ...s.gym,
+                          waterCupsByDate: { ...s.gym.waterCupsByDate, [today]: nextCount },
+                        },
+                      };
+                    })
+                  }
                 />
               ) : (
                 store.appearance.order

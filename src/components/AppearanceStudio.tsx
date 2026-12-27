@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Download, Eye, EyeOff, RotateCcw, Undo2, Upload, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowDown, ArrowUp, Check, Download, Eye, EyeOff, RefreshCw, RotateCcw, Trash2, Undo2, Upload, X } from 'lucide-react';
 import {
   Appearance,
-  AppearancePreset,
   AppIndexStyle,
   BackdropStyle,
   ClockPosition,
@@ -12,13 +11,22 @@ import {
   HomeSection,
   IconTintMode,
   TerminalPalette,
-  ThemeProfile,
   TimeFormat,
   Typeface,
 } from '../types';
+import {
+  getNativeIconPacks,
+  isNativeLauncherBridgeAvailable,
+  NativeIconPack,
+} from '../lib/androidBridge';
 import { ART_WALLPAPERS, artWallpaperForTime, findArtWallpaper } from '../lib/artWallpapers';
-import { compressWallpaperDataUrl } from '../lib/mediaDb';
-import { downloadMatchedWallpaperPng } from './BackdropCanvas';
+import {
+  compressWallpaperDataUrl,
+  deleteMediaDataUrl,
+  loadMediaDataUrl,
+  saveMediaDataUrl,
+} from '../lib/mediaDb';
+import { CUSTOM_WALLPAPER_IDB_KEY, downloadMatchedWallpaperPng } from './BackdropCanvas';
 import { AppIcon } from './AppIcon';
 import {
   DEFAULT_APPEARANCE,
@@ -121,6 +129,30 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
   const [tomlError, setTomlError] = useState<string | null>(null);
   const [prevAppearance, setPrevAppearance] = useState<Appearance | null>(null);
   const [matchArtPalette, setMatchArtPalette] = useState(true);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [customPreview, setCustomPreview] = useState<string>('');
+  const [iconPacks, setIconPacks] = useState<NativeIconPack[]>([]);
+
+  useEffect(() => {
+    setIconPacks(getNativeIconPacks());
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (appearance.backdropImage === `idb:${CUSTOM_WALLPAPER_IDB_KEY}`) {
+      void loadMediaDataUrl(CUSTOM_WALLPAPER_IDB_KEY).then((url) => {
+        if (active && url) setCustomPreview(url);
+      });
+    } else if (appearance.backdropImage) {
+      setCustomPreview(appearance.backdropImage);
+    } else {
+      setCustomPreview('');
+    }
+    return () => {
+      active = false;
+    };
+  }, [appearance.backdropImage]);
 
   const applyWithUndo = (next: Appearance) => {
     setPrevAppearance(appearance);
@@ -145,27 +177,50 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
     onChange({ ...appearance, hidden });
   };
 
-  const handleImageUpload = async (file: File | undefined) => {
+  const handleImageUpload = async (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = '';
     if (!file) return;
+    setUploadBusy(true);
+    setUploadStatus(null);
     try {
-      const compressed = await compressWallpaperDataUrl(file, 1600);
-      onChange({ ...appearance, backdrop: BackdropStyle.IMAGE, backdropImage: compressed });
-    } catch {
-      // Ignore invalid image files gracefully
+      const compressed = await compressWallpaperDataUrl(file, 1440);
+      await saveMediaDataUrl(CUSTOM_WALLPAPER_IDB_KEY, compressed);
+      setCustomPreview(compressed);
+      onChange({
+        ...appearance,
+        artAutoRotate: false,
+        backdrop: BackdropStyle.IMAGE,
+        backdropImage: `idb:${CUSTOM_WALLPAPER_IDB_KEY}`,
+      });
+      setUploadStatus(`Saved “${file.name}” locally as your wallpaper.`);
+    } catch (err) {
+      setUploadStatus(
+        err instanceof Error ? `Could not load image: ${err.message}` : 'Could not decode that image file.'
+      );
+    } finally {
+      setUploadBusy(false);
     }
   };
 
+  const handleRemoveWallpaper = async () => {
+    await deleteMediaDataUrl(CUSTOM_WALLPAPER_IDB_KEY);
+    setCustomPreview('');
+    onChange({ ...appearance, backdrop: BackdropStyle.GRID, backdropImage: '' });
+    setUploadStatus('Removed custom wallpaper.');
+  };
+
   return (
-    <div className="relative z-10 mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 py-4 pb-12 sm:px-6">
+    <div className="relative z-10 mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-4 overflow-x-hidden px-3 py-4 pb-12 sm:px-6">
       {/* Studio Top Bar */}
       <div
         style={glassCss(palette, appearance, { minimumOpacity: 0.7 })}
-        className="sticky top-3 z-20 flex items-center justify-between gap-3 px-4 py-3"
+        className="sticky top-2 z-20 flex w-full min-w-0 flex-wrap items-center justify-between gap-2 px-3.5 py-3"
       >
-        <h1 className="text-lg font-bold tracking-tight" style={{ color: palette.text }}>
+        <h1 className="text-base font-bold tracking-tight sm:text-lg" style={{ color: palette.text }}>
           Appearance
         </h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {prevAppearance && (
             <TerminalButton
               palette={palette}
@@ -570,7 +625,10 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
             </div>
           </TerminalCard>
 
-          <TerminalCard title="Adaptive icon tinting" appearance={appearance} palette={palette} className="md:col-span-2">
+          <TerminalCard title="App icons & custom icon packs" appearance={appearance} palette={palette} className="md:col-span-2">
+            <div className="text-[11px]" style={{ color: palette.muted }}>
+              Icon style
+            </div>
             <SegmentedOption
               value={appearance.iconTint ?? IconTintMode.ORIGINAL}
               options={[
@@ -582,14 +640,56 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
               onSelect={(iconTint) => onChange({ ...appearance, iconTint })}
               palette={palette}
             />
+            <div
+              className="flex flex-col gap-2 border-t pt-3"
+              style={{ borderColor: `${palette.line}88` }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium" style={{ color: palette.text }}>
+                  Custom icon pack <span style={{ color: palette.muted }}>· e.g. Cuscon, Whicons, Delta</span>
+                </span>
+                <TerminalButton
+                  palette={palette}
+                  variant="ghost"
+                  onClick={() => setIconPacks(getNativeIconPacks())}
+                >
+                  <RefreshCw size={13} />
+                  Scan packs
+                </TerminalButton>
+              </div>
+              {isNativeLauncherBridgeAvailable() ? (
+                <select
+                  value={appearance.iconPack ?? ''}
+                  onChange={(e) => onChange({ ...appearance, iconPack: e.target.value })}
+                  style={{ backgroundColor: `${palette.background}B0`, color: palette.text, borderColor: palette.line }}
+                  className="min-h-[42px] w-full rounded-lg border px-3 text-sm"
+                >
+                  <option value="">System original app icons</option>
+                  {iconPacks.map((p) => (
+                    <option key={p.packageName} value={p.packageName}>
+                      {p.label} ({p.packageName})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="text-[11px]" style={{ color: palette.muted }}>
+                  Install the updated Android APK (MainActivity v2) to load real app icons and icon packs like Cuscon directly from your phone.
+                </div>
+              )}
+              {isNativeLauncherBridgeAvailable() && iconPacks.length === 0 && (
+                <div className="text-[11px]" style={{ color: palette.muted }}>
+                  No icon packs detected yet. Install an ADW/Nova-compatible icon pack (such as Cuscon), then tap Scan packs.
+                </div>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               {[
-                { key: 'dumbbell', accent: '#a3be8c' },
-                { key: 'image', accent: '#bb9af7' },
-                { key: 'camera', accent: '#aafa82' },
-                { key: 'wallet', accent: '#ffb84d' },
-                { key: 'layers', accent: '#39dfff' },
-                { key: 'terminal', accent: '#7dcfff' },
+                { key: 'mail', accent: '#4F9CF9' },
+                { key: 'sparkles', accent: '#A78BFA' },
+                { key: 'map-pin', accent: '#4ADE80' },
+                { key: 'disc', accent: '#22C55E' },
+                { key: 'message-circle', accent: '#34D399' },
+                { key: 'play', accent: '#F87171' },
               ].map((it) => (
                 <AppIcon
                   key={it.key}
@@ -734,21 +834,65 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
               </div>
             </div>
 
-            {appearance.backdrop === BackdropStyle.IMAGE && (
-              <label
-                style={{ borderColor: palette.line, color: palette.secondary }}
-                className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold hover:brightness-110"
-              >
-                <Upload size={14} />
-                Upload wallpaper image
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => handleImageUpload(e.target.files?.[0])}
-                />
-              </label>
-            )}
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 border p-3"
+              style={{ borderColor: palette.line, backgroundColor: `${palette.background}66` }}
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                {customPreview ? (
+                  <img
+                    src={customPreview}
+                    alt="Custom wallpaper preview"
+                    className="h-12 w-12 shrink-0 rounded-md border object-cover"
+                    style={{ borderColor: palette.line }}
+                  />
+                ) : (
+                  <div
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border text-[10px]"
+                    style={{ borderColor: palette.line, color: palette.muted }}
+                  >
+                    IMG
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold" style={{ color: palette.text }}>
+                    Custom wallpaper
+                  </div>
+                  <div className="truncate text-[11px]" style={{ color: palette.muted }}>
+                    {uploadBusy
+                      ? 'Optimizing image…'
+                      : uploadStatus
+                      ? uploadStatus
+                      : customPreview
+                      ? 'Stored privately on this device (IndexedDB).'
+                      : 'Upload any photo from your gallery or computer.'}
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  style={{ borderColor: palette.primary, color: palette.primary, backgroundColor: `${palette.primary}14` }}
+                  className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-semibold hover:brightness-110"
+                >
+                  <Upload size={14} />
+                  {customPreview ? 'Change image' : 'Upload wallpaper'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={(e) => {
+                      void handleImageUpload(e.target);
+                    }}
+                  />
+                </label>
+                {customPreview && (
+                  <TerminalButton palette={palette} variant="danger" onClick={() => void handleRemoveWallpaper()}>
+                    <Trash2 size={13} />
+                    Remove
+                  </TerminalButton>
+                )}
+              </div>
+            </div>
             <div className="grid gap-4 pt-1 sm:grid-cols-2">
               <SliderRow
                 label="Backdrop dim"
@@ -1043,7 +1187,116 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
       )}
 
       {tab === 'layout' && (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <TerminalCard title="Accessibility & sizing" appearance={appearance} palette={palette} className="md:col-span-2">
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { label: 'Compact', textScale: 0.25, iconScale: 0.88, buttonScale: 0.9, spacing: 0.2 },
+                { label: 'Standard', textScale: 0.42, iconScale: 1, buttonScale: 1, spacing: 0.34 },
+                { label: 'Comfortable', textScale: 0.62, iconScale: 1.15, buttonScale: 1.12, spacing: 0.48 },
+                { label: 'Large Sight', textScale: 0.85, iconScale: 1.32, buttonScale: 1.28, spacing: 0.58 },
+              ].map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      ...appearance,
+                      textScale: p.textScale,
+                      iconScale: p.iconScale,
+                      buttonScale: p.buttonScale,
+                      spacing: p.spacing,
+                    })
+                  }
+                  style={{
+                    borderColor: palette.line,
+                    backgroundColor: `${palette.background}66`,
+                    color: palette.text,
+                  }}
+                  className="cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors oma-hover hover:border-[var(--shambo-primary)]"
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid gap-4 pt-1 sm:grid-cols-2">
+              <SliderRow
+                label="Text size"
+                value={appearance.textScale ?? 0.42}
+                min={0.1}
+                max={1}
+                step={0.02}
+                format={(v) => `${Math.round((0.82 + v * 0.56) * 100)}%`}
+                onChange={(textScale) => onChange({ ...appearance, textScale })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Icon size"
+                value={appearance.iconScale ?? 1}
+                min={0.8}
+                max={1.5}
+                step={0.02}
+                format={(v) => `${Math.round(v * 100)}%`}
+                onChange={(iconScale) => onChange({ ...appearance, iconScale })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Button & touch target size"
+                value={appearance.buttonScale ?? 1}
+                min={0.85}
+                max={1.45}
+                step={0.02}
+                format={(v) => `${Math.round(v * 100)}%`}
+                onChange={(buttonScale) => onChange({ ...appearance, buttonScale })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Text weight"
+                value={appearance.textWeight ?? 0.45}
+                min={0}
+                max={1}
+                step={0.05}
+                format={(v) => `${Math.round(350 + v * 350)}`}
+                onChange={(textWeight) => onChange({ ...appearance, textWeight })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Letter spacing"
+                value={appearance.tracking ?? 0.18}
+                min={0}
+                max={1}
+                step={0.02}
+                format={(v) => `${(v * 0.08).toFixed(3)}em`}
+                onChange={(tracking) => onChange({ ...appearance, tracking })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Card spacing & padding"
+                value={appearance.spacing}
+                onChange={(spacing) => onChange({ ...appearance, spacing })}
+                palette={palette}
+              />
+            </div>
+            <div className="flex flex-wrap gap-4 pt-1 text-xs">
+              <label className="inline-flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={Boolean(appearance.boldLabels)}
+                  onChange={(e) => onChange({ ...appearance, boldLabels: e.target.checked })}
+                />
+                Bold buttons &amp; headings
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={Boolean(appearance.highContrast)}
+                  onChange={(e) => onChange({ ...appearance, highContrast: e.target.checked })}
+                />
+                High-contrast borders
+              </label>
+            </div>
+          </TerminalCard>
+
           <TerminalCard title="Typography & dock" appearance={appearance} palette={palette}>
             <div className="text-xs font-medium" style={{ color: palette.muted }}>
               Interface typeface
@@ -1058,12 +1311,6 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
                 { id: Typeface.SYSTEM, label: 'System' },
               ]}
               onSelect={(font) => onChange({ ...appearance, font })}
-              palette={palette}
-            />
-            <SliderRow
-              label="Spacing"
-              value={appearance.spacing}
-              onChange={(spacing) => onChange({ ...appearance, spacing })}
               palette={palette}
             />
             <div className="text-xs font-medium" style={{ color: palette.muted }}>

@@ -5,6 +5,7 @@ import {
   Calculator,
   Copy,
   Image as ImageIcon,
+  Pin,
   Search,
   StickyNote,
   Terminal,
@@ -14,8 +15,11 @@ import {
   Appearance,
   EssayEntry,
   GymData,
+  HomeWidget,
   LauncherApp,
   LumenData,
+  MoneyLedger,
+  SavedItem,
   TerminalPalette,
   WorkspaceData,
 } from '../types';
@@ -23,6 +27,7 @@ import { tryEvaluateMath } from '../lib/safeCalc';
 import { workoutsThisWeekCount } from '../lib/gymData';
 import { glassCss } from '../lib/theme';
 import { AppIcon } from './AppIcon';
+import { OwlWidgetCard } from './HomeFaces';
 
 interface InstantSearchHomeProps {
   appearance: Appearance;
@@ -33,9 +38,17 @@ interface InstantSearchHomeProps {
   essays: EssayEntry[];
   gym: GymData;
   batteryText: string;
+  networkText?: string;
+  widgets?: HomeWidget[];
+  pins?: SavedItem[];
+  money?: MoneyLedger;
+  unlocksToday?: number;
+  unlockGoal?: number;
   onLaunchApp: (app: LauncherApp) => void;
   onCommand: (cmd: string) => void;
   onOpenItem: (id: string) => void;
+  onToggleEssayFavorite?: (essayId: string) => void;
+  onLogWater?: (delta: number) => void;
   onNotice: (msg: string) => void;
 }
 
@@ -59,9 +72,17 @@ export const InstantSearchHome: React.FC<InstantSearchHomeProps> = ({
   essays,
   gym,
   batteryText,
+  networkText = 'Online',
+  widgets = [],
+  pins = [],
+  money,
+  unlocksToday = 0,
+  unlockGoal = 40,
   onLaunchApp,
   onCommand,
   onOpenItem,
+  onToggleEssayFavorite,
+  onLogWater,
   onNotice,
 }) => {
   const [query, setQuery] = useState('');
@@ -483,6 +504,82 @@ export const InstantSearchHome: React.FC<InstantSearchHomeProps> = ({
           </div>
         )}
       </div>
+
+      {!q && (widgets.length > 0 || pins.length > 0 || workspaces.spaces.length > 0) && (
+        <div className="flex flex-col gap-3">
+          {pins.length > 0 && (
+            <div className="flex flex-wrap justify-center gap-1.5">
+              {pins.slice(0, 6).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onCommand(item.body)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 border px-2.5 py-1.5 font-mono text-[11px] font-semibold oma-hover"
+                  style={{ borderColor: palette.line, backgroundColor: `${palette.panel}CC`, color: palette.text }}
+                >
+                  <Pin size={11} style={{ color: palette.primary }} />
+                  <span className="truncate max-w-[140px]">{item.title}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {(() => {
+            const activeWs = workspaces.spaces.find((s) => s.id === workspaces.activeId);
+            if (!activeWs) return null;
+            return (
+              <div
+                style={glassCss(palette, appearance, { minimumOpacity: 0.65 })}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-widest" style={{ color: palette.primary }}>
+                    Active · {activeWs.name}
+                  </div>
+                  <div className="truncate text-xs" style={{ color: palette.text }}>
+                    {activeWs.next || 'No next action set.'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onCommand('workspace')}
+                  className="cursor-pointer font-mono text-xs font-semibold oma-hover"
+                  style={{ color: palette.primary }}
+                >
+                  Open
+                </button>
+              </div>
+            );
+          })()}
+
+          {widgets.some((w) => w.kind === 'owl') && (
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {widgets
+                .filter((w): w is Extract<HomeWidget, { kind: 'owl' }> => w.kind === 'owl')
+                .map((w) => (
+                  <OwlWidgetCard
+                    key={w.id}
+                    spec={w.owlSpec}
+                    appearance={appearance}
+                    palette={palette}
+                    gym={gym}
+                    lumen={lumen}
+                    workspaces={workspaces}
+                    money={money}
+                    essays={essays}
+                    unlocksToday={unlocksToday}
+                    unlockGoal={unlockGoal}
+                    batteryText={batteryText}
+                    networkText={networkText}
+                    onCommand={onCommand}
+                    onToggleEssayFavorite={onToggleEssayFavorite}
+                    onLogWater={onLogWater}
+                  />
+                ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="text-center text-[11px]" style={{ color: palette.muted }}>
         Press / to search · Enter to launch top match · Esc to clear

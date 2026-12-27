@@ -717,9 +717,19 @@ export const GuideScreen: React.FC<{
       cmd: 'appearance',
     },
     {
-      title: 'Real System Monitor & Cloud Sync',
-      detail: 'Inside the Android APK, System reads real device model, Android version, resolution, refresh rate (Hz), free/total RAM, internal storage, battery temperature/health, uptime, and permissions. Sign in with Google inside Settings to sync across devices with resilient offline fallback.',
-      cmd: 'system',
+      title: 'Original App Icons & Custom Packs (Cuscon)',
+      detail: 'Open Appearance → Theme → App icons & custom icon packs to show real Android app icons or pick any installed ADW/Nova/Lawnchair icon pack (including Cuscon). Works automatically after rebuilding the APK with MainActivity.java v2.',
+      cmd: 'appearance',
+    },
+    {
+      title: 'Custom Wallpapers & Accessibility Sizing',
+      detail: 'Upload any image from your phone inside Appearance → Backdrop → Custom wallpaper (stored safely in IndexedDB). In Appearance → Layout, use Accessibility & sizing presets or sliders to enlarge text, icons, buttons, spacing, and contrast.',
+      cmd: 'appearance',
+    },
+    {
+      title: 'Real System Monitor & Email Cloud Sync',
+      detail: 'Inside the Android APK, System reads real device model, Android version, resolution, refresh rate (Hz), free/total RAM, storage, battery health, and permissions. In Settings → Firebase Cloud Sync, use Email & Password inside the APK (since WebView blocks Google popups) and verify your email once to enable sync.',
+      cmd: 'settings',
     },
   ];
   return (
@@ -755,6 +765,9 @@ export const SettingsScreen: React.FC<{
     error: string | null;
     flags: DeviceSyncFlags;
     onSignIn: () => void;
+    onEmailSignIn?: (email: string, password: string) => void;
+    onEmailSignUp?: (email: string, password: string) => void;
+    onResendVerification?: () => void;
     onSignOut: () => void;
     onToggleAutoSync: (enabled: boolean) => void;
     onToggleFlag: (key: keyof DeviceSyncFlags) => void;
@@ -817,7 +830,7 @@ export const SettingsScreen: React.FC<{
   };
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
       <CloudSyncCard
         appearance={appearance}
         palette={palette}
@@ -977,26 +990,26 @@ export const SettingsScreen: React.FC<{
               cap.status === 'ready'
                 ? 'READY'
                 : cap.status === 'permission'
-                ? 'OPT-IN'
+                ? cap.id === 'share' ? 'CLIPBOARD' : 'OPT-IN'
                 : cap.status === 'native_only'
                 ? 'NATIVE APK'
                 : 'N/A';
             return (
               <div
                 key={cap.id}
-                className="flex flex-col gap-1 border p-3"
+                className="flex min-w-0 flex-col gap-1 border p-3"
                 style={{ borderColor: palette.line, backgroundColor: `${palette.background}66` }}
               >
-                <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
-                  <span className="flex items-center gap-1.5 font-semibold" style={{ color: palette.text }}>
-                    <ShieldCheck size={12} style={{ color }} />
-                    {cap.label}
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+                  <span className="flex min-w-0 items-center gap-1.5 font-semibold" style={{ color: palette.text }}>
+                    <ShieldCheck size={12} className="shrink-0" style={{ color }} />
+                    <span className="truncate">{cap.label}</span>
                   </span>
                   <span className="shrink-0 font-bold" style={{ color }}>
                     {badge}
                   </span>
                 </div>
-                <span className="text-[11px] leading-snug" style={{ color: palette.muted }}>
+                <span className="text-[11px] leading-snug break-words" style={{ color: palette.muted }}>
                   {cap.detail}
                 </span>
               </div>

@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { User } from 'firebase/auth';
-import { Cloud, CloudOff, Download, LogIn, LogOut, Upload } from 'lucide-react';
+import { Cloud, CloudOff, Download, LogIn, LogOut, Mail, RefreshCw, Upload } from 'lucide-react';
 import { Appearance, DeviceSyncFlags, TerminalPalette } from '../types';
-import { TerminalButton, TerminalCard } from './TerminalCard';
+import { isNativeLauncherBridgeAvailable } from '../lib/androidBridge';
+import { TerminalButton, TerminalCard, TerminalInput } from './TerminalCard';
 
 interface CloudSyncCardProps {
   appearance: Appearance;
@@ -16,6 +17,9 @@ interface CloudSyncCardProps {
   error: string | null;
   flags: DeviceSyncFlags;
   onSignIn: () => void;
+  onEmailSignIn?: (email: string, password: string) => void;
+  onEmailSignUp?: (email: string, password: string) => void;
+  onResendVerification?: () => void;
   onSignOut: () => void;
   onToggleAutoSync: (enabled: boolean) => void;
   onToggleFlag: (key: keyof DeviceSyncFlags) => void;
@@ -44,21 +48,41 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
   error,
   flags,
   onSignIn,
+  onEmailSignIn,
+  onEmailSignUp,
+  onResendVerification,
   onSignOut,
   onToggleAutoSync,
   onToggleFlag,
   onPushNow,
   onPullNow,
 }) => {
+  const isNative = isNativeLauncherBridgeAvailable();
+  const [authTab, setAuthTab] = useState<'signin' | 'signup'>('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+
   const statusText = !authReady
     ? 'Checking session…'
     : !user
     ? 'Local only · not signed in'
+    : !user.emailVerified
+    ? 'Verify email to unlock sync'
     : syncing
     ? 'Syncing…'
     : lastSyncedAt
     ? `Synced ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
     : 'Connected · ready to sync';
+
+  const handleEmailSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.trim() || password.length < 6) return;
+    if (authTab === 'signup') {
+      onEmailSignUp?.(email.trim(), password);
+    } else {
+      onEmailSignIn?.(email.trim(), password);
+    }
+  };
 
   return (
     <TerminalCard
@@ -73,17 +97,19 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
             Sign out
           </TerminalButton>
         ) : (
-          <TerminalButton palette={palette} variant="primary" disabled={!authReady} onClick={onSignIn}>
-            <LogIn size={13} />
-            Sign in with Google
-          </TerminalButton>
+          !isNative && (
+            <TerminalButton palette={palette} variant="primary" disabled={!authReady} onClick={onSignIn}>
+              <LogIn size={13} />
+              Sign in with Google
+            </TerminalButton>
+          )
         )
       }
     >
       <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: palette.muted }}>
         {user ? <Cloud size={14} style={{ color: palette.primary }} /> : <CloudOff size={14} />}
-        <span style={{ color: user ? palette.text : palette.muted }}>
-          {user ? user.email ?? user.displayName ?? 'Signed in' : 'Sign in with Google to sync across devices'}
+        <span className="break-all" style={{ color: user ? palette.text : palette.muted }}>
+          {user ? user.email ?? user.displayName ?? 'Signed in' : 'Sign in to sync across devices'}
         </span>
         <span aria-hidden="true">·</span>
         <span className="tabular-nums">{statusText}</span>
@@ -91,8 +117,112 @@ export const CloudSyncCard: React.FC<CloudSyncCardProps> = ({
         <span className="font-mono text-[11px]">{deviceId}</span>
       </div>
 
+      {!user && (onEmailSignIn || onEmailSignUp) && (
+        <div
+          className="flex flex-col gap-2.5 border p-3"
+          style={{ borderColor: palette.line, backgroundColor: `${palette.background}70` }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold" style={{ color: palette.text }}>
+              <Mail size={13} style={{ color: palette.primary }} />
+              <span>Email &amp; Password sync{isNative ? ' (Recommended on Android)' : ''}</span>
+            </div>
+            <div className="flex items-center gap-1">
+              {(['signin', 'signup'] as const).map((tab) => {
+                const active = authTab === tab;
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setAuthTab(tab)}
+                    className="cursor-pointer border px-2 py-0.5 font-mono text-[10px] font-semibold"
+                    style={{
+                      borderColor: active ? palette.primary : palette.line,
+                      backgroundColor: active ? `${palette.primary}1F` : 'transparent',
+                      color: active ? palette.primary : palette.muted,
+                    }}
+                  >
+                    {tab === 'signin' ? 'Sign in' : 'Create account'}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {isNative && (
+            <p className="text-[11px] leading-snug" style={{ color: palette.muted }}>
+              Android WebView blocks Google sign-in popups (“requested action is invalid”). Use Email &amp; Password below to sync directly inside the APK.
+            </p>
+          )}
+
+          <form onSubmit={handleEmailSubmit} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+            <TerminalInput
+              palette={palette}
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Email address"
+              autoComplete="email"
+            />
+            <TerminalInput
+              palette={palette}
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password (6+ chars)"
+              autoComplete={authTab === 'signup' ? 'new-password' : 'current-password'}
+            />
+            <TerminalButton
+              palette={palette}
+              variant="primary"
+              type="submit"
+              disabled={!authReady || !email.trim() || password.length < 6}
+            >
+              <LogIn size={13} />
+              {authTab === 'signup' ? 'Create' : 'Sign in'}
+            </TerminalButton>
+          </form>
+
+          {isNative && (
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <TerminalButton palette={palette} variant="ghost" disabled={!authReady} onClick={onSignIn}>
+                Try Google sign-in anyway
+              </TerminalButton>
+            </div>
+          )}
+        </div>
+      )}
+
+      {user && !user.emailVerified && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border p-3 text-xs"
+          style={{ borderColor: '#F7C670', backgroundColor: `${palette.background}80`, color: '#F7C670' }}
+        >
+          <span>
+            Please click the verification link sent to <strong>{user.email}</strong>, then sign back in (or refresh) to enable Firestore cloud sync.
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {onResendVerification && (
+              <TerminalButton palette={palette} onClick={onResendVerification}>
+                <Mail size={12} />
+                Resend link
+              </TerminalButton>
+            )}
+            <TerminalButton
+              palette={palette}
+              onClick={() => {
+                window.location.reload();
+              }}
+            >
+              <RefreshCw size={12} />
+              I verified
+            </TerminalButton>
+          </div>
+        </div>
+      )}
+
       <p className="text-xs leading-relaxed" style={{ color: palette.muted }}>
-        Only your own verified Google account can read or write your sync slices. Raw photos and uploaded wallpapers stay strictly on this device in IndexedDB.
+        Only your own verified account can read or write your sync slices. Raw photos and uploaded wallpapers stay strictly on this device in IndexedDB.
       </p>
 
       {error && (

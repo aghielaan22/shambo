@@ -1,19 +1,25 @@
 import React, { useEffect, useState } from 'react';
-import { Bookmark, BookOpen, ChevronLeft, ChevronRight, Compass, Dumbbell, ExternalLink, Image as ImageIcon, Timer } from 'lucide-react';
+import { Bookmark, BookOpen, ChevronLeft, ChevronRight, Compass, Dumbbell, ExternalLink, Folder, Image as ImageIcon, Pin, Timer } from 'lucide-react';
 import {
   Appearance,
+  AppFolder,
   CustomOwlWidgetSpec,
   EssayEntry,
   GymData,
+  HomeWidget,
   LumenData,
   MoneyLedger,
+  SavedItem,
   TerminalPalette,
   WorkspaceData,
 } from '../types';
 import { launchNativeApp } from '../lib/androidBridge';
 import { workoutsThisWeekCount } from '../lib/gymData';
+import { DEFAULT_PET_SETTINGS, PetMood, PetSettings, PetState } from '../lib/pet';
 import { contrastOn, glassCss, THEME_PROFILES } from '../lib/theme';
+import { LabelMusicCard } from './LabelMusicCard';
 import { OwlExtraWidget } from './OwlExtraWidgets';
+import { PixelPetCanvas } from './PixelPetCanvas';
 import { TerminalButton } from './TerminalCard';
 
 interface OwlWidgetCardProps {
@@ -641,6 +647,20 @@ interface AlternateFaceProps {
   batteryText: string;
   networkText: string;
   onCommand: (cmd: string) => void;
+  widgets?: HomeWidget[];
+  folders?: AppFolder[];
+  pins?: SavedItem[];
+  money?: MoneyLedger;
+  essays?: EssayEntry[];
+  unlocksToday?: number;
+  unlockGoal?: number;
+  petSettings?: PetSettings;
+  petState?: PetState;
+  onToggleEssayFavorite?: (essayId: string) => void;
+  onLogWater?: (delta: number) => void;
+  onOpenFolder?: (folderId: string) => void;
+  onOpenPet?: () => void;
+  onOpenWidgets?: () => void;
 }
 
 function useClockNow() {
@@ -652,82 +672,327 @@ function useClockNow() {
   return now;
 }
 
-export const TerminalFaceView: React.FC<AlternateFaceProps> = ({
-  appearance,
-  palette,
-  gym,
-  lumen,
-  workspaces,
-  batteryText,
-  networkText,
-  onCommand,
-}) => {
-  const now = useClockNow();
-  const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-  const dateStr = now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+const FaceExtrasGrid: React.FC<{
+  props: AlternateFaceProps;
+  frameStyle: 'terminal' | 'bauhaus' | 'manga';
+}> = ({ props, frameStyle }) => {
+  const {
+    appearance,
+    palette,
+    gym,
+    lumen,
+    workspaces,
+    batteryText,
+    networkText,
+    money,
+    essays = [],
+    unlocksToday = 0,
+    unlockGoal = 40,
+    widgets = [],
+    folders = [],
+    pins = [],
+    onCommand,
+    onToggleEssayFavorite,
+    onLogWater,
+    onOpenFolder,
+    onOpenPet,
+    onOpenWidgets,
+  } = props;
+
   const activeWs = workspaces.spaces.find((s) => s.id === workspaces.activeId);
+  const borderClass = frameStyle === 'manga' ? 'border-2' : 'border';
+  const borderColor = frameStyle === 'manga' ? palette.text : palette.line;
 
   return (
-    <div
-      style={glassCss(palette, appearance)}
-      className="flex flex-col gap-5 p-5 font-mono"
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-3" style={{ borderColor: palette.line }}>
-        <div>
-          <span className="text-xs font-bold" style={{ color: palette.primary }}>
-            guest@omalauncher
-          </span>
-          <span className="text-xs" style={{ color: palette.muted }}>
-            {' '}~/{activeWs?.name.toLowerCase().replace(/\s+/g, '-') ?? 'home'}
-          </span>
-        </div>
-        <div className="text-xs tabular-nums" style={{ color: palette.muted }}>
-          {dateStr} · {timeStr}
-        </div>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="flex flex-col gap-1.5 text-xs leading-relaxed">
-          <div style={{ color: palette.primary }}>$ neofetch --minimal</div>
-          <div><span style={{ color: palette.muted }}>theme    </span>{THEME_PROFILES[appearance.palette]?.title}</div>
-          <div><span style={{ color: palette.muted }}>battery  </span>{batteryText}</div>
-          <div><span style={{ color: palette.muted }}>network  </span>{networkText}</div>
-          <div><span style={{ color: palette.muted }}>gymmane  </span>{workoutsThisWeekCount(gym.workouts)}/{gym.weeklyGoal} this week</div>
-          <div><span style={{ color: palette.muted }}>lumen    </span>{lumen.photos.filter((p) => !p.hidden).length} photos</div>
-          <div><span style={{ color: palette.muted }}>items    </span>{workspaces.items.length} saved</div>
-        </div>
-
-        <div className="flex flex-col gap-2 text-xs">
-          <div style={{ color: palette.primary }}>$ ls ~/apps</div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {[
-              { label: 'gymmane/', cmd: 'gym' },
-              { label: 'lumen/', cmd: 'lumen' },
-              { label: 'big-brother/', cmd: 'big brother' },
-              { label: 'money/', cmd: 'money' },
-              { label: 'workspaces/', cmd: 'workspace' },
-              { label: 'widgets/', cmd: 'widgets' },
-              { label: 'files/', cmd: 'files' },
-              { label: 'settings/', cmd: 'settings' },
-            ].map((item) => (
-              <button
-                key={item.cmd}
-                type="button"
-                onClick={() => onCommand(item.cmd)}
-                className="cursor-pointer border px-2.5 py-2 text-left transition-colors oma-hover hover:border-[var(--shambo-primary)]"
-                style={{ borderColor: palette.line, color: palette.text }}
-              >
-                {item.label}
-              </button>
-            ))}
+    <div className="flex flex-col gap-3">
+      {/* Active Workspace Focus */}
+      {activeWs && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 p-3 ${borderClass}`}
+          style={{ borderColor, backgroundColor: `${palette.panel}CC` }}
+        >
+          <div className="min-w-0">
+            <div className="font-mono text-[10px] font-bold uppercase tracking-widest" style={{ color: palette.primary }}>
+              {frameStyle === 'manga' ? `FOCUS · ${activeWs.name}` : `Active · ${activeWs.name}`}
+            </div>
+            <div className="truncate text-xs" style={{ color: palette.text }}>
+              {activeWs.next || 'No next action set — open Workspaces to plan.'}
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => onCommand('workspace')}
+            className={`cursor-pointer px-2.5 py-1 font-mono text-[11px] font-semibold oma-hover ${borderClass}`}
+            style={{ borderColor, color: palette.primary }}
+          >
+            Open
+          </button>
         </div>
+      )}
+
+      {/* Pinned Actions */}
+      {pins.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {pins.slice(0, 6).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onCommand(item.body)}
+              className={`inline-flex cursor-pointer items-center gap-1.5 px-2.5 py-1.5 font-mono text-[11px] font-semibold oma-hover ${borderClass}`}
+              style={{ borderColor, backgroundColor: `${palette.background}BB`, color: palette.text }}
+            >
+              <Pin size={11} style={{ color: palette.primary }} />
+              <span className="truncate max-w-[140px]">{item.title}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Folders */}
+      {folders.length > 0 && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {folders.map((folder) => (
+            <button
+              key={folder.id}
+              type="button"
+              onClick={() => onOpenFolder?.(folder.id)}
+              className={`flex min-w-0 cursor-pointer items-center gap-2.5 px-3 py-2 text-left oma-hover ${borderClass}`}
+              style={{ borderColor, backgroundColor: `${palette.background}AA`, color: palette.text }}
+            >
+              <Folder size={14} style={{ color: palette.primary }} className="shrink-0" />
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold">{folder.name}</div>
+                <div className="text-[10px]" style={{ color: palette.muted }}>
+                  {folder.entries.length} {folder.entries.length === 1 ? 'item' : 'items'}
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Live Widgets */}
+      <div className="flex items-center justify-between pt-1">
+        <span className="font-mono text-[10px] font-bold uppercase tracking-widest" style={{ color: palette.muted }}>
+          {frameStyle === 'manga' ? `PANELS · ${widgets.length}` : `Widgets · ${widgets.length}`}
+        </span>
+        <button
+          type="button"
+          onClick={() => (onOpenWidgets ? onOpenWidgets() : onCommand('widgets'))}
+          className="cursor-pointer font-mono text-[11px] font-semibold oma-hover"
+          style={{ color: palette.primary }}
+        >
+          + Add widget
+        </button>
       </div>
+
+      {widgets.length > 0 ? (
+        <div className="grid gap-2.5 md:grid-cols-2">
+          {widgets.map((w) => {
+            if (w.kind === 'owl') {
+              return (
+                <OwlWidgetCard
+                  key={w.id}
+                  spec={w.owlSpec}
+                  appearance={appearance}
+                  palette={palette}
+                  gym={gym}
+                  lumen={lumen}
+                  workspaces={workspaces}
+                  money={money}
+                  essays={essays}
+                  unlocksToday={unlocksToday}
+                  unlockGoal={unlockGoal}
+                  batteryText={batteryText}
+                  networkText={networkText}
+                  onCommand={onCommand}
+                  onToggleEssayFavorite={onToggleEssayFavorite}
+                  onLogWater={onLogWater}
+                />
+              );
+            }
+            if (w.kind === 'label') {
+              return (
+                <LabelMusicCard
+                  key={w.id}
+                  appearance={appearance}
+                  palette={palette}
+                  styleConfig={w.style}
+                  editing={false}
+                  onUpdateStyle={() => {}}
+                />
+              );
+            }
+            if (w.kind === 'pet') {
+              const pSettings = props.petSettings ?? DEFAULT_PET_SETTINGS;
+              const pMood = props.petState?.mood ?? PetMood.OKAY;
+              const pHealth = props.petState?.health ?? 100;
+              return (
+                <button
+                  key={w.id}
+                  type="button"
+                  onClick={() => (onOpenPet ? onOpenPet() : onCommand('pet'))}
+                  className={`flex cursor-pointer items-center justify-between gap-3 p-3 text-left ${borderClass}`}
+                  style={{ borderColor, backgroundColor: `${palette.background}AA` }}
+                >
+                  <div className="flex items-center gap-3">
+                    <PixelPetCanvas
+                      species={pSettings.pixelSpecies}
+                      mood={pMood}
+                      colorOption={pSettings.petColor}
+                      accessory={pSettings.petAccessory}
+                      scene={pSettings.petScene}
+                      palette={palette}
+                      size={48}
+                    />
+                    <div>
+                      <div className="text-xs font-semibold" style={{ color: palette.primary }}>
+                        {pSettings.petName}
+                      </div>
+                      <div className="text-[11px] tabular-nums" style={{ color: palette.muted }}>
+                        HP {pHealth}/100 · {unlocksToday}/{unlockGoal} unlocks
+                      </div>
+                    </div>
+                  </div>
+                  <span className="font-mono text-[11px] font-semibold" style={{ color: palette.secondary }}>Open</span>
+                </button>
+              );
+            }
+            return (
+              <div
+                key={w.id}
+                className={`flex items-center justify-between gap-2 p-3 ${borderClass}`}
+                style={{ borderColor, backgroundColor: `${palette.background}AA` }}
+              >
+                <span className="text-xs font-semibold" style={{ color: palette.text }}>{w.label}</span>
+                <button
+                  type="button"
+                  onClick={() => onCommand('files')}
+                  className="cursor-pointer font-mono text-[11px]"
+                  style={{ color: palette.primary }}
+                >
+                  Open
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div
+          className={`p-3 text-xs ${borderClass}`}
+          style={{ borderColor, color: palette.muted, backgroundColor: `${palette.background}66` }}
+        >
+          No widgets on this page yet. Tap <strong>+ Add widget</strong> to place Outlook, Gemini, Maps, or .owl widgets here.
+        </div>
+      )}
     </div>
   );
 };
 
-export const BauhausFaceView: React.FC<AlternateFaceProps> = ({ palette, gym, lumen, onCommand }) => {
+export const TerminalFaceView: React.FC<AlternateFaceProps> = (props) => {
+  const { appearance, palette, gym, lumen, workspaces, batteryText, networkText, onCommand } = props;
+  const now = useClockNow();
+  const [cmd, setCmd] = useState('');
+  const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  const dateStr = now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  const activeWs = workspaces.spaces.find((s) => s.id === workspaces.activeId);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = cmd.trim();
+    if (!trimmed) return;
+    onCommand(trimmed);
+    setCmd('');
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div
+        style={glassCss(palette, appearance)}
+        className="flex flex-col gap-4 p-4 font-mono sm:p-5"
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-3" style={{ borderColor: palette.line }}>
+          <div>
+            <span className="text-xs font-bold" style={{ color: palette.primary }}>
+              shambo@omalauncher
+            </span>
+            <span className="text-xs" style={{ color: palette.muted }}>
+              {' '}~/{activeWs?.name.toLowerCase().replace(/\s+/g, '-') ?? 'home'}
+            </span>
+          </div>
+          <div className="text-xs tabular-nums" style={{ color: palette.muted }}>
+            {dateStr} · {timeStr}
+          </div>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="flex flex-col gap-1.5 text-xs leading-relaxed">
+            <div style={{ color: palette.primary }}>$ neofetch --minimal</div>
+            <div><span style={{ color: palette.muted }}>theme    </span>{THEME_PROFILES[appearance.palette]?.title}</div>
+            <div><span style={{ color: palette.muted }}>battery  </span>{batteryText}</div>
+            <div><span style={{ color: palette.muted }}>network  </span>{networkText}</div>
+            <div><span style={{ color: palette.muted }}>gymmane  </span>{workoutsThisWeekCount(gym.workouts)}/{gym.weeklyGoal} this week</div>
+            <div><span style={{ color: palette.muted }}>lumen    </span>{lumen.photos.filter((p) => !p.hidden).length} photos</div>
+            <div><span style={{ color: palette.muted }}>items    </span>{workspaces.items.length} saved</div>
+          </div>
+
+          <div className="flex flex-col gap-2 text-xs">
+            <div style={{ color: palette.primary }}>$ ls ~/features</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {[
+                { label: 'gymmane/', cmd: 'gym' },
+                { label: 'lumen/', cmd: 'lumen' },
+                { label: 'big-brother/', cmd: 'big brother' },
+                { label: 'money/', cmd: 'money' },
+                { label: 'workspaces/', cmd: 'workspace' },
+                { label: 'widgets/', cmd: 'widgets' },
+                { label: 'files/', cmd: 'files' },
+                { label: 'settings/', cmd: 'settings' },
+              ].map((item) => (
+                <button
+                  key={item.cmd}
+                  type="button"
+                  onClick={() => onCommand(item.cmd)}
+                  className="cursor-pointer border px-2.5 py-2 text-left transition-colors oma-hover hover:border-[var(--shambo-primary)]"
+                  style={{ borderColor: palette.line, color: palette.text }}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex items-center gap-2 border-t pt-3"
+          style={{ borderColor: palette.line }}
+        >
+          <span className="font-mono text-xs font-bold" style={{ color: palette.primary }}>$</span>
+          <input
+            value={cmd}
+            onChange={(e) => setCmd(e.target.value)}
+            placeholder="Run command (e.g. gym, note buy milk, focus 25, art next)…"
+            className="min-w-0 flex-1 bg-transparent font-mono text-xs outline-none"
+            style={{ color: palette.text }}
+          />
+          <button
+            type="submit"
+            className="cursor-pointer border px-2.5 py-1 font-mono text-[11px] font-semibold oma-hover"
+            style={{ borderColor: palette.primary, color: palette.primary }}
+          >
+            Run
+          </button>
+        </form>
+      </div>
+
+      <FaceExtrasGrid props={props} frameStyle="terminal" />
+    </div>
+  );
+};
+
+export const BauhausFaceView: React.FC<AlternateFaceProps> = (props) => {
+  const { palette, gym, lumen, onCommand } = props;
   const now = useClockNow();
   const hh = String(now.getHours()).padStart(2, '0');
   const mm = String(now.getMinutes()).padStart(2, '0');
@@ -736,145 +1001,155 @@ export const BauhausFaceView: React.FC<AlternateFaceProps> = ({ palette, gym, lu
   const onSecondary = contrastOn(palette.secondary);
 
   return (
-    <div className="grid gap-3 md:grid-cols-12">
-      <div
-        className="flex min-h-[220px] flex-col justify-between p-6 md:col-span-7"
-        style={{ backgroundColor: palette.primary, color: onPrimary }}
-      >
-        <div className="font-mono text-xs font-semibold uppercase tracking-[0.2em]">
-          {day}
+    <div className="flex flex-col gap-3">
+      <div className="grid gap-3 md:grid-cols-12">
+        <div
+          className="flex min-h-[190px] flex-col justify-between p-5 md:col-span-7 sm:p-6"
+          style={{ backgroundColor: palette.primary, color: onPrimary }}
+        >
+          <div className="font-mono text-xs font-semibold uppercase tracking-[0.2em]">
+            {day}
+          </div>
+          <div className="text-6xl font-black leading-none tracking-tighter tabular-nums sm:text-8xl">
+            {hh}:{mm}
+          </div>
         </div>
-        <div className="text-7xl font-black leading-none tracking-tighter tabular-nums sm:text-8xl">
-          {hh}:{mm}
+
+        <div className="grid grid-cols-2 gap-3 md:col-span-5">
+          <button
+            type="button"
+            onClick={() => onCommand('gym')}
+            className="flex cursor-pointer flex-col justify-between p-4 text-left transition-opacity hover:opacity-90"
+            style={{ backgroundColor: palette.secondary, color: onSecondary }}
+          >
+            <span className="font-mono text-[10px] font-bold uppercase tracking-widest">01 · Train</span>
+            <span className="text-xl font-black leading-tight">
+              GymMane
+              <span className="block font-mono text-xs font-medium opacity-80">
+                {workoutsThisWeekCount(gym.workouts)}/{gym.weeklyGoal} wk
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onCommand('lumen')}
+            className="flex cursor-pointer flex-col justify-between border p-4 text-left transition-colors hover:border-[var(--shambo-primary)]"
+            style={{ borderColor: palette.line, backgroundColor: palette.panel, color: palette.text }}
+          >
+            <span className="font-mono text-[10px] uppercase tracking-widest" style={{ color: palette.muted }}>02 · Media</span>
+            <span className="text-xl font-black leading-tight">
+              Lumen
+              <span className="block font-mono text-xs font-medium" style={{ color: palette.muted }}>
+                {lumen.photos.filter((p) => !p.hidden).length} photos
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onCommand('money')}
+            className="flex cursor-pointer flex-col justify-between border p-4 text-left transition-colors hover:border-[var(--shambo-primary)]"
+            style={{ borderColor: palette.line, backgroundColor: palette.panel, color: palette.text }}
+          >
+            <span className="font-mono text-[10px] uppercase tracking-widest" style={{ color: palette.muted }}>03 · Cash</span>
+            <span className="text-lg font-black">Money</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onCommand('widgets')}
+            className="flex cursor-pointer flex-col justify-between border p-4 text-left transition-colors hover:border-[var(--shambo-primary)]"
+            style={{ borderColor: palette.line, backgroundColor: palette.background, color: palette.text }}
+          >
+            <span className="font-mono text-[10px] uppercase tracking-widest" style={{ color: palette.muted }}>04 · .owl</span>
+            <span className="text-lg font-black">Widgets</span>
+          </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:col-span-5">
-        <button
-          type="button"
-          onClick={() => onCommand('gym')}
-          className="flex cursor-pointer flex-col justify-between p-4 text-left transition-opacity hover:opacity-90"
-          style={{ backgroundColor: palette.secondary, color: onSecondary }}
-        >
-          <span className="font-mono text-[10px] font-bold uppercase tracking-widest">01 · Train</span>
-          <span className="text-xl font-black leading-tight">
-            GymMane
-            <span className="block font-mono text-xs font-medium opacity-80">
-              {workoutsThisWeekCount(gym.workouts)}/{gym.weeklyGoal} wk
-            </span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onCommand('lumen')}
-          className="flex cursor-pointer flex-col justify-between border p-4 text-left transition-colors hover:border-[var(--shambo-primary)]"
-          style={{ borderColor: palette.line, backgroundColor: palette.panel, color: palette.text }}
-        >
-          <span className="font-mono text-[10px] uppercase tracking-widest" style={{ color: palette.muted }}>02 · Media</span>
-          <span className="text-xl font-black leading-tight">
-            Lumen
-            <span className="block font-mono text-xs font-medium" style={{ color: palette.muted }}>
-              {lumen.photos.filter((p) => !p.hidden).length} photos
-            </span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onCommand('money')}
-          className="flex cursor-pointer flex-col justify-between border p-4 text-left transition-colors hover:border-[var(--shambo-primary)]"
-          style={{ borderColor: palette.line, backgroundColor: palette.panel, color: palette.text }}
-        >
-          <span className="font-mono text-[10px] uppercase tracking-widest" style={{ color: palette.muted }}>03 · Cash</span>
-          <span className="text-lg font-black">Money</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onCommand('widgets')}
-          className="flex cursor-pointer flex-col justify-between border p-4 text-left transition-colors hover:border-[var(--shambo-primary)]"
-          style={{ borderColor: palette.line, backgroundColor: palette.background, color: palette.text }}
-        >
-          <span className="font-mono text-[10px] uppercase tracking-widest" style={{ color: palette.muted }}>04 · .owl</span>
-          <span className="text-lg font-black">Widgets</span>
-        </button>
-      </div>
+      <FaceExtrasGrid props={props} frameStyle="bauhaus" />
     </div>
   );
 };
 
-export const MangaFaceView: React.FC<AlternateFaceProps> = ({ palette, gym, lumen, onCommand }) => {
+export const MangaFaceView: React.FC<AlternateFaceProps> = (props) => {
+  const { palette, gym, lumen, onCommand } = props;
   const now = useClockNow();
   const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 
   return (
-    <div
-      className="grid gap-3 border-2 p-3 md:grid-cols-3"
-      style={{
-        borderColor: palette.text,
-        backgroundColor: palette.background,
-        color: palette.text,
-      }}
-    >
+    <div className="flex flex-col gap-3">
       <div
-        className="flex flex-col justify-between border-2 p-4 md:col-span-2"
-        style={{ borderColor: palette.text, backgroundColor: palette.panel }}
+        className="grid gap-3 border-2 p-3 md:grid-cols-3"
+        style={{
+          borderColor: palette.text,
+          backgroundColor: palette.background,
+          color: palette.text,
+        }}
       >
-        <div className="flex items-center justify-between font-mono text-[11px] font-bold uppercase tracking-widest">
-          <span>Issue 01 · SHAMBO</span>
-          <span>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+        <div
+          className="flex flex-col justify-between border-2 p-4 md:col-span-2"
+          style={{ borderColor: palette.text, backgroundColor: palette.panel }}
+        >
+          <div className="flex items-center justify-between font-mono text-[11px] font-bold uppercase tracking-widest">
+            <span>Issue 01 · SHAMBO</span>
+            <span>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+          </div>
+          <div className="py-4 text-6xl font-black italic tracking-tight tabular-nums sm:text-8xl">
+            {timeStr}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {[
+              { label: 'GYMMANE', cmd: 'gym' },
+              { label: 'LUMEN', cmd: 'lumen' },
+              { label: 'MONEY', cmd: 'money' },
+              { label: 'WORKSPACES', cmd: 'workspace' },
+              { label: 'WIDGETS', cmd: 'widgets' },
+            ].map((b) => (
+              <button
+                key={b.cmd}
+                type="button"
+                onClick={() => onCommand(b.cmd)}
+                className="cursor-pointer border-2 px-3 py-1.5 font-mono text-xs font-black tracking-wide transition-colors hover:bg-[var(--shambo-primary)] hover:text-black"
+                style={{ borderColor: palette.text }}
+              >
+                {b.label}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="py-4 text-7xl font-black italic tracking-tight tabular-nums sm:text-8xl">
-          {timeStr}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {[
-            { label: 'GYMMANE', cmd: 'gym' },
-            { label: 'LUMEN', cmd: 'lumen' },
-            { label: 'BIG BROTHER', cmd: 'big brother' },
-            { label: 'WORKSPACES', cmd: 'workspace' },
-          ].map((b) => (
-            <button
-              key={b.cmd}
-              type="button"
-              onClick={() => onCommand(b.cmd)}
-              className="cursor-pointer border-2 px-3 py-1.5 font-mono text-xs font-black tracking-wide transition-colors hover:bg-[var(--shambo-primary)] hover:text-black"
-              style={{ borderColor: palette.text }}
-            >
-              {b.label}
-            </button>
-          ))}
+
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-1">
+          <button
+            type="button"
+            onClick={() => onCommand('gym')}
+            className="flex flex-1 cursor-pointer flex-col justify-between border-2 p-4 text-left"
+            style={{ borderColor: palette.text, backgroundColor: palette.panel }}
+          >
+            <span className="font-mono text-[10px] font-bold uppercase tracking-widest">Ch. 02 · Iron</span>
+            <span className="text-2xl font-black tabular-nums">
+              {workoutsThisWeekCount(gym.workouts)}/{gym.weeklyGoal}
+              <span className="block font-mono text-[11px] font-semibold opacity-75">Weekly Sessions</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onCommand('lumen')}
+            className="flex flex-1 cursor-pointer flex-col justify-between border-2 p-4 text-left"
+            style={{ borderColor: palette.text, backgroundColor: palette.panel }}
+          >
+            <span className="font-mono text-[10px] font-bold uppercase tracking-widest">Ch. 03 · Archive</span>
+            <span className="text-2xl font-black tabular-nums">
+              {lumen.photos.filter((p) => !p.hidden).length}
+              <span className="block font-mono text-[11px] font-semibold opacity-75">Private Frames</span>
+            </span>
+          </button>
         </div>
       </div>
 
-      <div className="flex flex-col gap-3">
-        <button
-          type="button"
-          onClick={() => onCommand('gym')}
-          className="flex flex-1 cursor-pointer flex-col justify-between border-2 p-4 text-left"
-          style={{ borderColor: palette.text, backgroundColor: palette.panel }}
-        >
-          <span className="font-mono text-[10px] font-bold uppercase tracking-widest">Ch. 02 · Iron</span>
-          <span className="text-2xl font-black tabular-nums">
-            {workoutsThisWeekCount(gym.workouts)}/{gym.weeklyGoal}
-            <span className="block font-mono text-[11px] font-semibold opacity-75">Weekly Sessions</span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onCommand('lumen')}
-          className="flex flex-1 cursor-pointer flex-col justify-between border-2 p-4 text-left"
-          style={{ borderColor: palette.text, backgroundColor: palette.panel }}
-        >
-          <span className="font-mono text-[10px] font-bold uppercase tracking-widest">Ch. 03 · Archive</span>
-          <span className="text-2xl font-black tabular-nums">
-            {lumen.photos.filter((p) => !p.hidden).length}
-            <span className="block font-mono text-[11px] font-semibold opacity-75">Private Frames</span>
-          </span>
-        </button>
-      </div>
+      <FaceExtrasGrid props={props} frameStyle="manga" />
     </div>
   );
 };

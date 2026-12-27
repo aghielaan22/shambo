@@ -764,6 +764,11 @@ export const DEFAULT_APPEARANCE: Appearance = {
   textWeight: 0.45,
   tracking: 0.18,
   spacing: 0.34,
+  iconScale: 1,
+  buttonScale: 1,
+  highContrast: false,
+  boldLabels: false,
+  iconPack: '',
   dock: DockStyle.FULL,
   dockOnTop: false,
   showBrand: true,
@@ -773,7 +778,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   hidden: [],
   homeFace: HomeFace.GRID,
   pageCount: 3,
-  iconTint: IconTintMode.MONOCHROME,
+  iconTint: IconTintMode.ORIGINAL,
   tiltParallax: false,
 };
 
