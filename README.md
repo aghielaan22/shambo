@@ -1,78 +1,46 @@
 <div align="center">
 
-<img width="104" src="app/src/main/res/drawable-xxxhdpi/shambo_mark_preview.png" alt="SHAMBO icon">
+<img width="88" src="public/shambo-mark.png" alt="SHAMBO icon">
 
 # SHAMBO
 
-**An Android launcher with a command palette and everyday tools.**
-
-![Version](https://img.shields.io/badge/version-v0.0.1--beta-6b79ff)
-![Android](https://img.shields.io/badge/Android-8%2B-3ddc84)
-![UI](https://img.shields.io/badge/UI-Jetpack%20Compose-4285f4)
-
-[Get started](#get-started) · [Release notes](RELEASE_NOTES.md) · [Publishing guide](PUBLISHING.md)
+**A customizable launcher with a command palette, workspaces, and everyday tools — rewritten as a React web application.**
 
 </div>
 
-SHAMBO starts with a simple idea. Your Home screen should put the things you reach for every day within easy reach. Open a favorite folder, type a command, capture a receipt, or pick up where you left off in a workspace.
+SHAMBO puts your folders, commands, capture notes, RM money ledger, workspaces, focus timer, and pixel companion in one customizable glassmorphic launcher interface.
 
 ## What you can do
 
-| Feature | What it does |
-| --- | --- |
-| **Home and Apps** | Keep folders at the top of Home, launch favorites from the dock, and browse apps in a list, grid, or text index. Hold an app for folder, dock, and supported Android shortcut actions. |
-| **Features** | Open SHAMBO's built-in tools from the tab beside Apps. |
-| **Big Brother** | Take or import photos, read text and tags on-device, scan QR codes or barcodes from an image, and find saved captures. Use Handoff to draft calendar events, open directions, make reminders, or review a receipt for Money. |
-| **Money** | Track income and spending in RM, set monthly and category budgets, or split a bill down to the sen. |
-| **Workspaces** | Keep notes, links, captures, and pinned actions together. Recipes can switch workspaces, set your next action, and start a timer. |
-| **Briefing and focus** | Review due reminders, run a focus timer, and optionally see updates from selected apps. |
-| **Control Deck** | Open Android controls, view live system information, and switch workspaces. |
-| **Appearance and widgets** | Customize the clock, glass, fonts, wallpaper, and Home layout. Add Android widgets and stack cards by workspace. LAbel and ZArchiver cards integrate with those apps when installed. The LAbel card has four layouts (Card, Poster, Vinyl, Mini), takes its colors from the album art, supports seeking, and can be restyled with **Customize** while editing Home. |
+- **Home & Apps:** Organize app folders, launch favorites from the dock, reorder or hide Home sections, and browse apps in Icon list, Icon grid, or Text list mode.
+- **Command Palette & Console:** Press `Ctrl+K` (or click the search bar) to search apps or run commands like `big brother`, `money`, `split`, `calc`, `workspace`, `recipe`, `focus 25`, `pet`, `deck`, `appearance`, `theme amber`, `battery`, and `help`.
+- **Appearance Studio:** Switch between `Prism`, `Nocturne`, `Ember`, and `Terminal` presets, four terminal palettes (`Green`, `Amber`, `Cyan`, `Purple`) plus custom hex accents, five backdrops (including custom image upload), glass controls, five clock styles (`Digital`, `Stacked`, `Analog`, `Seven-segment`, `Minimal`), and typography settings.
+- **Control Deck:** View browser-reported device metrics, toggle quick modes, switch workspaces, and interact with widgets placed in the Deck.
+- **Big Brother:** Import images, store text/scans in the searchable Capture Library, and use Handoff to parse event dates, times, locations, and RM receipt totals.
+- **Money & Bill Splitting:** Track RM income and expenses in sen, set monthly and category budgets, log expenses directly from receipts, and split bills down to the exact sen.
+- **Workspaces, Recipes & Briefing:** Group notes, links, and pinned actions by workspace, run one-tap recipes, and run focus timers with due reminders.
+- **Unlock Pet:** Interactive 24×24 pixel-art companion (11 species, accessories, scenes, gestures, daily quests, focus coins, and 7-day history chart).
+- **Backup & Restore:** Export and import your entire launcher state as a JSON file from **Features → Launcher settings**. All data is stored locally in `localStorage`.
 
-## Get started
+## Local development
 
-1. On GitHub, open the repository's **Releases** page and choose the **v0.0.1-beta** prerelease. Download **SHAMBO-v0.0.1-beta.apk** from Assets.
-2. Open the APK on Android. Approve installation from the app you used to open it if Android prompts you.
-3. Open SHAMBO and choose **Features → Launcher settings → Set as default Home** when you're ready to make it your launcher.
-
-The APK runs on Android 8.0 (API 26) and newer. Android requires the same signing certificate for an in-place update. Use an emulator or spare device for a clean test if your existing installation has a different signing certificate.
-
-### A few commands to try
-
-| Type in Search or Console | Opens |
-| --- | --- |
-| `features` | The Features tab |
-| `big brother` | Photo capture |
-| `big brother scan` | QR and barcode scanner |
-| `big brother find meeting notes` | Capture library with search |
-| `split` | Bill splitter |
-| `workspace` | Workspace list |
-| `focus 25` | A 25-minute focus timer |
-| `deck` | Control Deck |
-
-## Build in Android Studio
-
-Open the folder that contains `settings.gradle.kts`. Use a Studio version that supports AGP 9.5 and install Android SDK Platform 37 through **Tools → SDK Manager**. The project uses the Gradle 9.6.0 wrapper and requests a JDK 25 Gradle daemon. Sync, then choose `debug` in **Build Variants** and run on a device or emulator.
-
-From PowerShell:
-
-```powershell
-.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
+```bash
+npm install
+npm run dev
 ```
 
-Use `./gradlew` with the same tasks on macOS or Linux. See the [publishing guide](PUBLISHING.md) for signed APKs and the daily-use beta checklist.
+Build for production:
 
-## Permissions and data
+```bash
+npm run build
+```
 
-Big Brother opens the system camera or image picker. It reads text, suggests tags, and scans codes on the device. Saved captures and the Money ledger use app storage. Notification access is optional and is used by Briefing and the LAbel playback card. When you confirm a Handoff action, SHAMBO passes the relevant details to the chosen Android app. Backup and restore (**Features → Launcher settings**) writes folders, dock, appearance, workspaces, Money, and widget cards to a zip file you choose, with an option to include capture photos. The file stays where you save it.
+## Notes on Android-specific features
 
-## Startup performance
+Because this version runs in the browser, Android-only system integrations were adapted:
 
-SHAMBO ships a Baseline Profile so Android can precompile the code Home uses when it starts. To refresh it, connect a phone running Android 13 or newer with USB debugging on and run `.\gradlew.bat :app:generateReleaseBaselineProfile`. The profile lands in `app/src/release/generated/baselineProfiles/`. To compare cold start with and without it, run `.\gradlew.bat :baselineprofile:connectedBenchmarkAndroidTest`. Benchmark builds install as `com.aghielaan22.shambo.benchmark`, so they never replace your installed SHAMBO.
-
-## Roadmap
-
-- **Current:** Daily-use beta checks for Home navigation, upgrades, backup restore, and widget setup.
-- **Then:** Favorite and reorder Features shortcuts, improve TalkBack and large-text layouts, and measure Home scrolling on lower-end phones.
-
-Report issues through the repository's **Issues** tab. Include the SHAMBO version, Android version, device, and steps to reproduce. Use sample data when sharing logs or screenshots.
+- Device app discovery uses a curated launcher catalog matching SHAMBO's built-in tools and cards.
+- On-device ML Kit OCR/barcode scanning is replaced with image import plus manual/pasted text review and Handoff parsing.
+- Android widget hosting (`AppWidgetHost`) is replaced with native React cards (LAbel music card with Card/Poster/Vinyl/Mini layouts and customizer, Unlock Pet card, ZArchiver utility card).
+- System metrics use browser-available Battery, Storage Estimate, Memory, and Network APIs with graceful fallbacks.
+- Unlock Pet supports manual unlock and 30-minute break logging in place of Android `UsageStatsManager`.

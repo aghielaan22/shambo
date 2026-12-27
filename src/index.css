@@ -1,0 +1,167 @@
+@import "tailwindcss";
+
+:root {
+  --shambo-bg: #080b08;
+  --shambo-panel: #101710;
+  --shambo-primary: #aafa82;
+  --shambo-secondary: #c3deb2;
+  --shambo-text: #e8f4e2;
+  --shambo-muted: #92a68c;
+  --shambo-line: #354a32;
+  --shambo-font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+  --shambo-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --shambo-font-serif: 'Lora', Georgia, serif;
+  --shambo-font-hand: 'Caveat', cursive;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--shambo-bg);
+  color: var(--shambo-text);
+  font-family: var(--shambo-font-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes shambo-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes shambo-float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.85);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-28px) scale(1.1);
+  }
+}
+
+@keyframes shambo-breathe {
+  0%,
+  100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  50% {
+    transform: translateY(-2px) scaleY(1.02);
+  }
+}
+
+@keyframes shambo-hop {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1, 1);
+  }
+  30% {
+    transform: translateY(2px) scale(1.06, 0.94);
+  }
+  65% {
+    transform: translateY(-16px) scale(0.95, 1.06);
+  }
+}
+
+.shambo-spin {
+  animation: shambo-spin 16s linear infinite;
+}
+
+.shambo-breathe {
+  animation: shambo-breathe 2.6s ease-in-out infinite;
+}
+
+.shambo-hop {
+  animation: shambo-hop 460ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.shambo-particle {
+  animation: shambo-float-up 950ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Custom sleek range slider for Appearance & Widget studios */
+input[type='range'].shambo-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--shambo-line) 85%, transparent);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type='range'].shambo-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--shambo-primary);
+  border: 2px solid var(--shambo-bg);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms ease;
+}
+
+input[type='range'].shambo-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+input[type='range'].shambo-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--shambo-primary);
+  border: 2px solid var(--shambo-bg);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms ease;
+}
+
+/* Thin themed scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--shambo-line) 75%, transparent);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--shambo-muted) 65%, transparent);
+}
