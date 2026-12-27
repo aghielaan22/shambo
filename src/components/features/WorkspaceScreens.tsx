@@ -1,19 +1,28 @@
-import React, { useEffect, useState } from 'react';
-import { Download, Play, Plus, RotateCcw, Search, Trash2, Upload } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import type { User } from 'firebase/auth';
+import { Download, Lock, Play, Plus, RotateCcw, Search, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import {
   Appearance,
+  AutomationRule,
+  DeviceSyncFlags,
   GestureAction,
   GestureConfig,
   ItemKind,
+  RadialSlot,
   Recipe,
   SavedItem,
+  SyncedDevice,
   TerminalPalette,
   Workspace,
   WorkspaceData,
 } from '../../types';
+import { probeBridgeCapabilities } from '../../lib/androidBridge';
 import { canRunCommand } from '../../lib/commands';
 import { GESTURE_ACTION_LABELS } from '../../lib/theme';
 import { todayIsoDate } from '../../lib/money';
+import { AndroidPackagingCard, AutomationsCard, DeviceSyncCard } from '../AutomationsSyncCards';
+import { CloudSyncCard } from '../CloudSyncCard';
+import { PWAInstallButton } from '../PWAInstallButton';
 import { TerminalButton, TerminalCard, TerminalInput } from '../TerminalCard';
 
 export const WorkspaceScreen: React.FC<{
@@ -693,8 +702,8 @@ export const GuideScreen: React.FC<{
       cmd: 'pet',
     },
     {
-      title: 'Appearance and glass',
-      detail: 'Switch between Prism, Nocturne, Ember, and Terminal presets, pick palettes or custom hex accents, tune backdrops, glass blur, clock faces, and Home order.',
+      title: 'Appearance and thoughtful setups',
+      detail: 'Switch between Quiet Paper, Night Rice, Glass Atelier, Risograph, Blueprint, and Phosphor setups, tune tilt parallax, icon tinting, glass blur, clock faces, and Home order.',
       cmd: 'appearance',
     },
     {
@@ -723,57 +732,153 @@ export const SettingsScreen: React.FC<{
   appearance: Appearance;
   palette: TerminalPalette;
   gestures: GestureConfig;
+  radialSlots: RadialSlot[];
+  automations: AutomationRule[];
+  deviceId: string;
+  devices: SyncedDevice[];
+  cloudSync: {
+    authReady: boolean;
+    user: User | null;
+    autoSync: boolean;
+    syncing: boolean;
+    lastSyncedAt: number | null;
+    error: string | null;
+    flags: DeviceSyncFlags;
+    onSignIn: () => void;
+    onSignOut: () => void;
+    onToggleAutoSync: (enabled: boolean) => void;
+    onToggleFlag: (key: keyof DeviceSyncFlags) => void;
+    onPushNow: () => void;
+    onPullNow: () => void;
+  };
   onUpdateGestures: (next: GestureConfig) => void;
+  onUpdateRadialSlots: (next: RadialSlot[]) => void;
+  onUpdateAutomations: (next: AutomationRule[]) => void;
+  onRunAutomation: (rule: AutomationRule) => void;
+  onUpdateDevices: (next: SyncedDevice[]) => void;
   onExportBackup: () => void;
-  onImportBackup: (file: File) => void;
+  onExportEncrypted: (passphrase: string) => Promise<void>;
+  onImportBackup: (file: File, passphrase?: string) => void;
   onResetAll: () => void;
   onCommand: (cmd: string) => void;
+  onNotice: (msg: string) => void;
 }> = ({
   appearance,
   palette,
   gestures,
+  radialSlots,
+  automations,
+  deviceId,
+  devices,
+  cloudSync,
   onUpdateGestures,
+  onUpdateRadialSlots,
+  onUpdateAutomations,
+  onRunAutomation,
+  onUpdateDevices,
   onExportBackup,
+  onExportEncrypted,
   onImportBackup,
   onResetAll,
   onCommand,
+  onNotice,
 }) => {
   const actions = Object.values(GestureAction);
+  const [vaultPass, setVaultPass] = useState('');
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [vaultError, setVaultError] = useState<string | null>(null);
+  const capabilities = useMemo(() => probeBridgeCapabilities(), []);
+
+  const handleEncryptedExport = async () => {
+    setVaultError(null);
+    if (vaultPass.trim().length < 4) {
+      setVaultError('Enter a passphrase (4+ chars) to seal your encrypted vault.');
+      return;
+    }
+    setVaultBusy(true);
+    try {
+      await onExportEncrypted(vaultPass);
+      setVaultPass('');
+    } catch (err) {
+      setVaultError(err instanceof Error ? err.message : 'Encryption failed.');
+    } finally {
+      setVaultBusy(false);
+    }
+  };
+
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <TerminalCard title="Backup and restore" appearance={appearance} palette={palette}>
+      <CloudSyncCard
+        appearance={appearance}
+        palette={palette}
+        deviceId={deviceId}
+        {...cloudSync}
+      />
+      <TerminalCard title="Encrypted Vault Sync (.shambo.enc)" appearance={appearance} palette={palette}>
         <p className="text-xs leading-relaxed" style={{ color: palette.muted }}>
-          Export your folders, dock, appearance, workspaces, Money ledger, widgets, and Unlock Pet progress as a JSON file stored wherever you choose.
+          Zero-knowledge AES-256-GCM backup encrypted locally with PBKDF2-SHA256 before export. Your passphrase never leaves this device.
         </p>
+        <TerminalInput
+          palette={palette}
+          type="password"
+          value={vaultPass}
+          onChange={(e) => setVaultPass(e.target.value)}
+          placeholder="Passphrase for encrypt / decrypt (4+ chars)"
+        />
+        {vaultError && (
+          <div className="text-xs font-medium" style={{ color: '#F7768E' }}>
+            {vaultError}
+          </div>
+        )}
         <div className="flex flex-wrap gap-2">
-          <TerminalButton palette={palette} variant="primary" onClick={onExportBackup}>
-            <Download size={14} />
-            Export backup
+          <TerminalButton palette={palette} variant="primary" disabled={vaultBusy} onClick={handleEncryptedExport}>
+            <Lock size={14} />
+            {vaultBusy ? 'Encrypting…' : 'Export encrypted'}
           </TerminalButton>
           <label
             style={{ borderColor: palette.line, color: palette.text }}
             className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border px-4 text-xs font-semibold hover:brightness-110"
           >
             <Upload size={14} />
-            Import backup
+            Import .enc / .json
             <input
               type="file"
-              accept="application/json"
+              accept=".enc,.json,application/json"
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) onImportBackup(f);
+                if (f) onImportBackup(f, vaultPass);
+                e.target.value = '';
               }}
             />
           </label>
+          <TerminalButton palette={palette} variant="ghost" onClick={onExportBackup}>
+            <Download size={14} />
+            Plain JSON
+          </TerminalButton>
         </div>
       </TerminalCard>
 
-      <TerminalCard title="Launcher gestures" appearance={appearance} palette={palette}>
+      <TerminalCard title="Install PWA & Offline" appearance={appearance} palette={palette}>
+        <p className="text-xs leading-relaxed" style={{ color: palette.muted }}>
+          Install SHAMBO as a standalone offline-first app with quick home shortcuts (GymMane, Lumen, Money, Inbox) and Web Share Target support.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <PWAInstallButton palette={palette} />
+          <span className="font-mono text-[11px]" style={{ color: palette.secondary }}>
+            {typeof navigator !== 'undefined' && navigator.onLine ? 'Online · Cache primed' : 'Offline mode active'}
+          </span>
+        </div>
+      </TerminalCard>
+
+      <TerminalCard title="Launcher gestures & thumb swipe" appearance={appearance} palette={palette}>
+        <p className="text-[11px]" style={{ color: palette.muted }}>
+          Swipe left/right on Home to switch pages 1–5. Use the bottom-left orb (or Alt+W) for the one-thumb radial wheel.
+        </p>
         {(
           [
             ['doubleTapHome', 'Double-tap Home'],
-            ['swipeDownHeader', 'Swipe down header'],
+            ['swipeDownHeader', 'Swipe down on Home'],
             ['swipeUpDock', 'Swipe up dock'],
           ] as const
         ).map(([key, label]) => (
@@ -795,10 +900,108 @@ export const SettingsScreen: React.FC<{
         ))}
       </TerminalCard>
 
+      <TerminalCard title="One-thumb radial wheel slots" appearance={appearance} palette={palette}>
+        <div className="flex flex-col gap-2">
+          {radialSlots.map((slot, idx) => (
+            <div key={slot.id} className="grid grid-cols-[1fr_1fr] gap-2">
+              <TerminalInput
+                palette={palette}
+                value={slot.label}
+                aria-label={`Slot ${idx + 1} label`}
+                onChange={(e) => {
+                  const next = radialSlots.map((s, i) => (i === idx ? { ...s, label: e.target.value } : s));
+                  onUpdateRadialSlots(next);
+                }}
+                placeholder="Label"
+              />
+              <TerminalInput
+                palette={palette}
+                value={slot.command}
+                aria-label={`Slot ${idx + 1} command`}
+                onChange={(e) => {
+                  const next = radialSlots.map((s, i) => (i === idx ? { ...s, command: e.target.value } : s));
+                  onUpdateRadialSlots(next);
+                }}
+                placeholder="Command (e.g. gym)"
+              />
+            </div>
+          ))}
+        </div>
+      </TerminalCard>
+
+      <AutomationsCard
+        appearance={appearance}
+        palette={palette}
+        rules={automations}
+        onUpdate={onUpdateAutomations}
+        onRunRule={onRunAutomation}
+      />
+
+      <DeviceSyncCard
+        appearance={appearance}
+        palette={palette}
+        deviceId={deviceId}
+        devices={devices}
+        onUpdate={onUpdateDevices}
+        onNotice={onNotice}
+      />
+
+      <AndroidPackagingCard
+        appearance={appearance}
+        palette={palette}
+        onNotice={onNotice}
+      />
+
+      <TerminalCard title="Android & PWA bridge readiness" appearance={appearance} palette={palette} className="md:col-span-2">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {capabilities.map((cap) => {
+            const color =
+              cap.status === 'ready'
+                ? palette.primary
+                : cap.status === 'permission'
+                ? palette.secondary
+                : cap.status === 'native_only'
+                ? '#F7C670'
+                : palette.muted;
+            const badge =
+              cap.status === 'ready'
+                ? 'READY'
+                : cap.status === 'permission'
+                ? 'OPT-IN'
+                : cap.status === 'native_only'
+                ? 'NATIVE APK'
+                : 'N/A';
+            return (
+              <div
+                key={cap.id}
+                className="flex flex-col gap-1 border p-3"
+                style={{ borderColor: palette.line, backgroundColor: `${palette.background}66` }}
+              >
+                <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                  <span className="flex items-center gap-1.5 font-semibold" style={{ color: palette.text }}>
+                    <ShieldCheck size={12} style={{ color }} />
+                    {cap.label}
+                  </span>
+                  <span className="shrink-0 font-bold" style={{ color }}>
+                    {badge}
+                  </span>
+                </div>
+                <span className="text-[11px] leading-snug" style={{ color: palette.muted }}>
+                  {cap.detail}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </TerminalCard>
+
       <TerminalCard title="Quick links & reset" appearance={appearance} palette={palette} className="md:col-span-2">
         <div className="flex flex-wrap gap-2">
           <TerminalButton palette={palette} onClick={() => onCommand('appearance')}>
             Appearance studio
+          </TerminalButton>
+          <TerminalButton palette={palette} onClick={() => onCommand('inbox')}>
+            Notification inbox
           </TerminalButton>
           <TerminalButton palette={palette} onClick={() => onCommand('guide')}>
             Open guide

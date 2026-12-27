@@ -106,7 +106,7 @@ export const ConsoleModal: React.FC<ConsoleModalProps> = ({
               type="button"
               onClick={onClear}
               aria-label="Clear console"
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs hover:bg-white/10"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs oma-hover"
               style={{ color: palette.muted }}
             >
               <Trash2 size={13} />
@@ -116,7 +116,7 @@ export const ConsoleModal: React.FC<ConsoleModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close console"
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg hover:bg-white/10"
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg oma-hover"
               style={{ color: palette.muted }}
             >
               <X size={16} />
@@ -127,11 +127,11 @@ export const ConsoleModal: React.FC<ConsoleModalProps> = ({
         <div className="flex-1 overflow-y-auto p-4 text-xs leading-relaxed">
           {entries.length === 0 ? (
             <div style={{ color: palette.muted }}>
-              Type <span style={{ color: palette.primary }}>help</span> to list available commands, or try{' '}
-              <span style={{ color: palette.secondary }}>theme amber</span>,{' '}
-              <span style={{ color: palette.secondary }}>focus 25</span>,{' '}
-              <span style={{ color: palette.secondary }}>battery</span>, or{' '}
-              <span style={{ color: palette.secondary }}>pet</span>.
+              Type <span style={{ color: palette.primary }}>help</span> to list commands, or try{' '}
+              <span style={{ color: palette.secondary }}>shambo battery</span>,{' '}
+              <span style={{ color: palette.secondary }}>shambo devices</span>,{' '}
+              <span style={{ color: palette.secondary }}>theme nord</span>, or{' '}
+              <span style={{ color: palette.secondary }}>focus 25</span>.
             </div>
           ) : (
             <div className="flex flex-col gap-3">
@@ -205,7 +205,7 @@ export const ConsoleModal: React.FC<ConsoleModalProps> = ({
             type="button"
             onClick={() => submit()}
             aria-label="Run command"
-            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-white/10"
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg oma-hover"
             style={{ color: palette.primary }}
           >
             <CornerDownLeft size={15} />

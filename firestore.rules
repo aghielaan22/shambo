@@ -1,0 +1,137 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitive helpers
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidSliceId(sliceId) {
+      return sliceId in ['theme', 'widgets', 'workspaces', 'gym', 'lumenMeta', 'automations'];
+    }
+
+    function isValidDeviceId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 64
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Validation blueprint: UserPrivateProfile
+    function isValidPrivateProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email', 'displayName', 'lastDeviceId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'email', 'displayName', 'lastDeviceId', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.email == request.auth.token.email
+        && data.displayName is string
+        && data.displayName.size() <= 80
+        && isValidDeviceId(data.lastDeviceId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: SyncSlice
+    function isValidSyncSlice(data, userId, sliceId) {
+      return data.keys().hasAll(['ownerId', 'sliceId', 'schemaVersion', 'updatedByDevice', 'payload', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'sliceId', 'schemaVersion', 'updatedByDevice', 'payload', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.sliceId is string
+        && data.sliceId.size() <= 32
+        && data.sliceId == sliceId
+        && isValidSliceId(data.sliceId)
+        && data.schemaVersion is int
+        && data.schemaVersion >= 1
+        && data.schemaVersion <= 10
+        && isValidDeviceId(data.updatedByDevice)
+        && data.payload is map
+        && data.payload.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // PII-isolated owner profile document
+    match /users/{userId}/private/{docId} {
+      allow get: if isValidId(userId) && docId == 'profile' && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && docId == 'profile'
+        && isOwner(userId)
+        && isValidPrivateProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && docId == 'profile'
+        && isOwner(userId)
+        && isValidPrivateProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'lastDeviceId', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && docId == 'profile' && isOwner(userId);
+    }
+
+    // Per-module selective sync documents
+    match /users/{userId}/sync/{sliceId} {
+      allow get: if isValidId(userId) && isValidSliceId(sliceId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isValidId(userId)
+        && isValidSliceId(sliceId)
+        && isOwner(userId)
+        && isValidSyncSlice(incoming(), userId, sliceId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isValidSliceId(sliceId)
+        && isOwner(userId)
+        && isValidSyncSlice(incoming(), userId, sliceId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().sliceId == existing().sliceId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['schemaVersion', 'updatedByDevice', 'payload', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isValidSliceId(sliceId) && isOwner(userId);
+    }
+  }
+}

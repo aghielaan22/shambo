@@ -7,7 +7,8 @@
   --shambo-secondary: #c3deb2;
   --shambo-text: #e8f4e2;
   --shambo-muted: #92a68c;
-  --shambo-line: #354a32;
+  --shambo-line: #3B4261;
+  --shambo-hover: rgba(255, 255, 255, 0.08);
   --shambo-font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
   --shambo-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   --shambo-font-serif: 'Lora', Georgia, serif;
@@ -33,6 +34,30 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+}
+
+html {
+  transition: filter 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html.shambo-eink-mono {
+  filter: grayscale(1) contrast(1.06);
+}
+
+html.shambo-eink-paper {
+  filter: grayscale(0.9) sepia(0.2) contrast(1.04) brightness(0.98);
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--shambo-primary);
+  outline-offset: 2px;
+}
+
+.oma-hover:hover {
+  background-color: var(--shambo-hover);
 }
 
 .tabular-nums {

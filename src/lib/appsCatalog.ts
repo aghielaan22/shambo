@@ -233,13 +233,65 @@ export const DEFAULT_APPS: LauncherApp[] = [
     command: 'tools',
     shortcuts: [],
   },
+  {
+    label: 'GymMane',
+    packageName: 'com.inlitx.gymmane',
+    component: 'com.inlitx.gymmane/.MainActivity',
+    category: 'Fitness',
+    iconKey: 'dumbbell',
+    accent: '#a3be8c',
+    description: 'Offline-first workout tracker with body map, routines, PRs, plate math & nutrition.',
+    command: 'gym',
+    shortcuts: [
+      { id: 'bodymap', label: 'Body Map', command: 'gym bodymap' },
+      { id: 'progress', label: 'Progress & PRs', command: 'gym progress' },
+      { id: 'nutrition', label: 'Nutrition & water', command: 'gym nutrition' },
+    ],
+  },
+  {
+    label: 'Lumen',
+    packageName: 'com.subhash.lumen',
+    component: 'com.subhash.lumen/.GalleryActivity',
+    category: 'Photos',
+    iconKey: 'image',
+    accent: '#bb9af7',
+    description: 'Private local photo gallery with smart search, OCR text, cutout editor & PIN vault.',
+    command: 'lumen',
+    shortcuts: [
+      { id: 'search', label: 'Smart search', command: 'lumen search' },
+      { id: 'vault', label: 'Hidden Vault', command: 'lumen vault' },
+    ],
+  },
+  {
+    label: 'Widget Store',
+    packageName: 'com.omalauncher.widgets',
+    component: 'com.omalauncher.widgets/.StoreActivity',
+    category: 'System',
+    iconKey: 'layout-grid',
+    accent: '#7dcfff',
+    description: 'Browse, preview, and install .owl declarative widgets onto Home pages.',
+    command: 'widgets',
+    shortcuts: [],
+  },
+  {
+    label: 'Files',
+    packageName: 'com.omalauncher.files',
+    component: 'com.omalauncher.files/.FilesActivity',
+    category: 'Files',
+    iconKey: 'folder-open',
+    accent: '#ebcb8b',
+    description: 'Unified file browser for captures, Lumen photos, notes, and backups.',
+    command: 'files',
+    shortcuts: [],
+  },
 ];
 
 export const DEFAULT_DOCK_FAVORITES = [
+  'com.inlitx.gymmane/.MainActivity',
+  'com.subhash.lumen/.GalleryActivity',
   'com.aghielaan22.shambo/.BigBrother',
   'com.aghielaan22.shambo/.Money',
   'com.aghielaan22.shambo/.Workspaces',
-  'com.aghielaan22.shambo/.UnlockPet',
 ];
 
 export function appMatches(app: LauncherApp, query: string): boolean {

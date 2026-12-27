@@ -1,9 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  CircleDot,
+  Copy,
   Folder,
+  Mic,
   Pin,
   Plus,
   Search,
@@ -14,12 +18,19 @@ import {
 } from 'lucide-react';
 import {
   AppFolder,
+  AutomationRule,
+  BackdropStyle,
   ConsoleEntry,
+  CustomOwlWidgetSpec,
+  DeviceSyncFlags,
   DockStyle,
   FeaturePage,
   FolderEntry,
+  GestureAction,
+  HomeFace,
   HomeSection,
   HomeWidget,
+  IconTintMode,
   ItemKind,
   LauncherApp,
   LauncherOverlay,
@@ -28,20 +39,60 @@ import {
   SavedItem,
   WidgetPlacement,
 } from './types';
+import { triggerHaptic } from './lib/androidBridge';
 import { DEFAULT_APPS } from './lib/appsCatalog';
+import {
+  ART_WALLPAPERS,
+  artWallpaperForTime,
+  findArtWallpaperByKeyword,
+  nextArtWallpaper,
+} from './lib/artWallpapers';
+import { findActiveAutomation, isHourInWindow } from './lib/automations';
+import {
+  applyRemoteSlices,
+  buildSlicePayload,
+  pullAllSlices,
+  pushSelectedSlices,
+  pushSyncSlice,
+  subscribeToCloudSlices,
+  SYNC_SLICE_IDS,
+  SyncSliceId,
+  upsertPrivateProfile,
+} from './lib/cloudSync';
+import { auth, googleProvider } from './lib/firebase';
 import { executeCommand, featurePageFromRequest } from './lib/commands';
+import {
+  decryptPayload,
+  downloadEncryptedFile,
+  encryptPayload,
+  isEncryptedEnvelope,
+} from './lib/encryptedBackup';
+import { allExercises, exportWorkoutsCsv, workoutsThisWeekCount } from './lib/gymData';
 import { todayIsoDate } from './lib/money';
+import { APP_VERSION_CODE, APP_VERSION_NAME } from './lib/version';
 import { syncPetDay } from './lib/pet';
 import {
   createDefaultState,
   exportBackupJson,
   loadStoredState,
+  sanitizeState,
   saveStoredState,
   ShamboBackup,
 } from './lib/storage';
-import { DEFAULT_LABEL_STYLE, glassCss, resolveFontFamily, resolvePalette } from './lib/theme';
+import {
+  DEFAULT_LABEL_STYLE,
+  glassCss,
+  HOME_FACE_META,
+  hoverSurface,
+  nextThemeProfile,
+  presetSettings,
+  resolveFontFamily,
+  resolvePalette,
+} from './lib/theme';
 import { BackdropCanvas } from './components/BackdropCanvas';
+import { DailyBriefCard } from './components/DailyBriefCard';
 import { HomeClock } from './components/HomeClock';
+import { InstantSearchHome } from './components/InstantSearchHome';
 import { AppIcon } from './components/AppIcon';
 import { TerminalButton, TerminalCard } from './components/TerminalCard';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
@@ -54,8 +105,21 @@ import { FeaturesPanel } from './components/FeaturesPanel';
 import { FolderModal } from './components/FolderModal';
 import { LabelMusicCard } from './components/LabelMusicCard';
 import { PixelPetCanvas } from './components/PixelPetCanvas';
+import {
+  BauhausFaceView,
+  MangaFaceView,
+  OwlWidgetCard,
+  TerminalFaceView,
+} from './components/HomeFaces';
+import { WidgetStoreScreen } from './components/WidgetStoreScreen';
+import { FilesScreen } from './components/FilesScreen';
+import { OmarchyMenuModal, OmarchyWaybar } from './components/OmarchyBar';
+import { OmaracleOrb } from './components/OmaracleOrb';
+import { NotificationInbox } from './components/NotificationInbox';
+import { OfflineIndicator } from './components/PWAInstallButton';
+import { RadialThumbWheel } from './components/RadialThumbWheel';
 import { BillSplitScreen, CalculatorScreen, MoneyScreen, ToolsScreen } from './components/features/MoneyScreens';
-import { BigBrotherScreen } from './components/features/BigBrotherScreen';
+import { BigBrotherLumenScreen } from './components/features/BigBrotherLumenScreen';
 import {
   BriefScreen,
   FindScreen,
@@ -66,20 +130,21 @@ import {
   WorkspaceScreen,
 } from './components/features/WorkspaceScreens';
 import { UnlockPetScreen } from './components/features/UnlockPetScreen';
+import { GymManeScreen } from './components/features/GymManeScreen';
 
 const HOME_COMMANDS: { label: string; cmd: string }[] = [
+  { label: 'GymMane', cmd: 'gym' },
+  { label: 'Lumen', cmd: 'lumen' },
+  { label: 'Widget Store', cmd: 'widgets' },
+  { label: 'Files', cmd: 'files' },
   { label: 'Big Brother', cmd: 'big brother' },
   { label: 'Workspaces', cmd: 'workspace' },
-  { label: 'Recipes', cmd: 'recipe' },
   { label: 'Briefing', cmd: 'brief' },
-  { label: 'Tools', cmd: 'tools' },
   { label: 'Money', cmd: 'money' },
-  { label: 'Settings', cmd: 'settings' },
   { label: 'Split bill', cmd: 'split' },
   { label: 'Apps', cmd: 'apps' },
-  { label: 'Battery', cmd: 'battery' },
+  { label: 'Next theme', cmd: 'theme next' },
   { label: 'Guide', cmd: 'guide' },
-  { label: 'Next palette', cmd: 'theme next' },
 ];
 
 export function App() {
@@ -105,16 +170,277 @@ export function App() {
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [removedPin, setRemovedPin] = useState<SavedItem | null>(null);
   const [stackIdx, setStackIdx] = useState(0);
+  const [activeHomePage, setActiveHomePage] = useState(0);
+  const [promptDraft, setPromptDraft] = useState('');
+  const [listeningVoice, setListeningVoice] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [omaracleOpen, setOmaracleOpen] = useState(false);
+  const [wheelOpen, setWheelOpen] = useState(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const lastAutoRuleRef = useRef<string | null>(null);
+
+  // Firebase Cloud Sync state
+  const [authReady, setAuthReady] = useState(false);
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [cloudLastSyncedAt, setCloudLastSyncedAt] = useState<number | null>(null);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudPrefs, setCloudPrefs] = useState<{ autoSync: boolean; flags: DeviceSyncFlags }>(() => {
+    const fallback: DeviceSyncFlags = {
+      theme: true,
+      widgets: true,
+      workspaces: true,
+      gym: true,
+      lumenMeta: true,
+      automations: true,
+    };
+    try {
+      const raw = localStorage.getItem('shambo.cloudPrefs.v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { autoSync?: boolean; flags?: Partial<DeviceSyncFlags> };
+        return {
+          autoSync: parsed.autoSync ?? true,
+          flags: { ...fallback, ...(parsed.flags ?? {}) },
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return { autoSync: true, flags: fallback };
+  });
+  const lastPushedSliceHashRef = useRef<Partial<Record<SyncSliceId, string>>>({});
+  const applyingRemoteRef = useRef(false);
 
   const readings = useSystemReadings();
   const palette = useMemo(() => resolvePalette(store.appearance), [store.appearance]);
+  const homeFace = store.appearance.homeFace ?? HomeFace.GRID;
+  const pageCount = Math.max(1, Math.min(5, store.appearance.pageCount ?? 3));
 
-  // Persist to localStorage
+  const flashNotice = useCallback((msg: string) => {
+    setNotice(msg);
+    window.setTimeout(() => {
+      setNotice((curr) => (curr === msg ? null : curr));
+    }, 3200);
+  }, []);
+
+  // Clamp activeHomePage when pageCount shrinks
   useEffect(() => {
-    saveStoredState(store);
-  }, [store]);
+    if (activeHomePage >= pageCount) setActiveHomePage(Math.max(0, pageCount - 1));
+  }, [activeHomePage, pageCount]);
 
-  // Sync CSS theme variables
+  // Persist cloud preferences locally
+  useEffect(() => {
+    try {
+      localStorage.setItem('shambo.cloudPrefs.v1', JSON.stringify(cloudPrefs));
+    } catch {
+      // ignore
+    }
+  }, [cloudPrefs]);
+
+  // Persist to localStorage safely
+  useEffect(() => {
+    const ok = saveStoredState(store);
+    if (!ok) {
+      flashNotice('Storage is nearly full — Lumen photos stay safe in IndexedDB.');
+    }
+  }, [flashNotice, store]);
+
+  // Firebase Auth readiness gate + initial pull & live listener for remote devices
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setCloudUser(u);
+      setAuthReady(true);
+      setCloudError(null);
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !cloudUser) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        setCloudSyncing(true);
+        await upsertPrivateProfile(cloudUser, store.deviceId);
+        const { slices, count } = await pullAllSlices(cloudUser, cloudPrefs.flags);
+        if (cancelled) return;
+        if (count > 0) {
+          applyingRemoteRef.current = true;
+          setStore((curr) => {
+            const merged = applyRemoteSlices(curr, slices);
+            for (const id of SYNC_SLICE_IDS) {
+              if (slices[id]) {
+                lastPushedSliceHashRef.current[id] = JSON.stringify(buildSlicePayload(id, merged));
+              }
+            }
+            return merged;
+          });
+          setCloudLastSyncedAt(Date.now());
+          window.setTimeout(() => {
+            applyingRemoteRef.current = false;
+          }, 150);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          const msg = err instanceof Error ? err.message : '';
+          if (msg === 'offline' || msg.includes('offline')) {
+            setCloudError('Cloud offline — your changes stay saved locally.');
+          } else if (msg.includes('permission')) {
+            setCloudError('Check account verification for Cloud Sync.');
+          } else {
+            setCloudError('Could not sync with cloud right now.');
+          }
+        }
+      } finally {
+        if (!cancelled) setCloudSyncing(false);
+      }
+    })();
+
+    const unsubSnap = subscribeToCloudSlices(
+      cloudUser,
+      store.deviceId,
+      (remoteSlices) => {
+        if (cancelled) return;
+        const allowed: Partial<Record<SyncSliceId, Record<string, unknown>>> = {};
+        let any = false;
+        for (const id of SYNC_SLICE_IDS) {
+          if (cloudPrefs.flags[id] && remoteSlices[id]) {
+            allowed[id] = remoteSlices[id];
+            any = true;
+          }
+        }
+        if (!any) return;
+        applyingRemoteRef.current = true;
+        setStore((curr) => {
+          const merged = applyRemoteSlices(curr, allowed);
+          for (const id of SYNC_SLICE_IDS) {
+            if (allowed[id]) {
+              lastPushedSliceHashRef.current[id] = JSON.stringify(buildSlicePayload(id, merged));
+            }
+          }
+          return merged;
+        });
+        setCloudLastSyncedAt(Date.now());
+        window.setTimeout(() => {
+          applyingRemoteRef.current = false;
+        }, 150);
+      },
+      () => {
+        if (!cancelled) setCloudError('Live sync listener paused — tap Pull to refresh.');
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      unsubSnap();
+    };
+    // Only re-attach when auth session or UID changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, cloudUser?.uid]);
+
+  // Debounced selective auto-push (skips unchanged slices and remote echoes)
+  useEffect(() => {
+    if (!authReady || !cloudUser || !cloudPrefs.autoSync || applyingRemoteRef.current) return;
+    const handle = window.setTimeout(() => {
+      if (applyingRemoteRef.current) return;
+      const changed: { id: SyncSliceId; payload: Record<string, unknown>; hash: string }[] = [];
+      for (const id of SYNC_SLICE_IDS) {
+        if (!cloudPrefs.flags[id]) continue;
+        const payload = buildSlicePayload(id, store);
+        const hash = JSON.stringify(payload);
+        if (lastPushedSliceHashRef.current[id] !== hash) {
+          changed.push({ id, payload, hash });
+        }
+      }
+      if (changed.length === 0) return;
+      setCloudSyncing(true);
+      void Promise.all(
+        changed.map(async (item) => {
+          await pushSyncSlice(cloudUser, store.deviceId, item.id, item.payload);
+          lastPushedSliceHashRef.current[item.id] = item.hash;
+        })
+      )
+        .then(() => {
+          setCloudLastSyncedAt(Date.now());
+          setCloudError(null);
+        })
+        .catch(() => {
+          setCloudError('Auto-sync paused — check connection or tap Push now.');
+        })
+        .finally(() => setCloudSyncing(false));
+    }, 2500);
+    return () => window.clearTimeout(handle);
+  }, [authReady, cloudPrefs.autoSync, cloudPrefs.flags, cloudUser, store]);
+
+  const handleCloudSignIn = useCallback(async () => {
+    setCloudError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+      flashNotice('Signed in with Google — syncing SHAMBO.');
+    } catch (err) {
+      setCloudError(err instanceof Error && err.message.includes('popup-closed') ? null : 'Google sign-in was cancelled or blocked.');
+    }
+  }, [flashNotice]);
+
+  const handleCloudSignOut = useCallback(async () => {
+    await signOut(auth);
+    lastPushedSliceHashRef.current = {};
+    setCloudLastSyncedAt(null);
+    flashNotice('Signed out of Cloud Sync (local data stays intact).');
+  }, [flashNotice]);
+
+  const handleCloudPushNow = useCallback(async () => {
+    if (!cloudUser) return;
+    setCloudError(null);
+    setCloudSyncing(true);
+    try {
+      await upsertPrivateProfile(cloudUser, store.deviceId);
+      const pushed = await pushSelectedSlices(cloudUser, store.deviceId, store, cloudPrefs.flags);
+      for (const id of pushed) {
+        lastPushedSliceHashRef.current[id] = JSON.stringify(buildSlicePayload(id, store));
+      }
+      setCloudLastSyncedAt(Date.now());
+      flashNotice(`Pushed ${pushed.length} sync module${pushed.length === 1 ? '' : 's'} to Firebase.`);
+    } catch {
+      setCloudError('Push failed — please retry when online.');
+    } finally {
+      setCloudSyncing(false);
+    }
+  }, [cloudPrefs.flags, cloudUser, flashNotice, store]);
+
+  const handleCloudPullNow = useCallback(async () => {
+    if (!cloudUser) return;
+    setCloudError(null);
+    setCloudSyncing(true);
+    try {
+      const { slices, count } = await pullAllSlices(cloudUser, cloudPrefs.flags);
+      if (count === 0) {
+        flashNotice('No cloud snapshots yet — tap Push now to upload this device.');
+        return;
+      }
+      applyingRemoteRef.current = true;
+      setStore((curr) => {
+        const merged = applyRemoteSlices(curr, slices);
+        for (const id of SYNC_SLICE_IDS) {
+          if (slices[id]) {
+            lastPushedSliceHashRef.current[id] = JSON.stringify(buildSlicePayload(id, merged));
+          }
+        }
+        return merged;
+      });
+      setCloudLastSyncedAt(Date.now());
+      window.setTimeout(() => {
+        applyingRemoteRef.current = false;
+      }, 150);
+      flashNotice(`Pulled ${count} module${count === 1 ? '' : 's'} from Firebase.`);
+    } catch {
+      setCloudError('Pull failed — please retry when online.');
+    } finally {
+      setCloudSyncing(false);
+    }
+  }, [cloudPrefs.flags, cloudUser, flashNotice]);
+
+  // Sync CSS theme variables, adaptive icon tint attribute, and PWA theme-color meta
   useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty('--shambo-bg', palette.background);
@@ -124,8 +450,12 @@ export function App() {
     root.style.setProperty('--shambo-text', palette.text);
     root.style.setProperty('--shambo-muted', palette.muted);
     root.style.setProperty('--shambo-line', palette.line);
+    root.style.setProperty('--shambo-hover', hoverSurface(palette));
+    root.dataset.iconTint = store.appearance.iconTint ?? IconTintMode.ORIGINAL;
     root.style.fontFamily = resolveFontFamily(store.appearance.font);
-  }, [palette, store.appearance.font]);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', palette.background);
+  }, [palette, store.appearance.font, store.appearance.iconTint]);
 
   // Timer tick for Today card
   useEffect(() => {
@@ -134,24 +464,84 @@ export function App() {
     return () => window.clearInterval(id);
   }, [store.workspaces.timerEndsAt]);
 
-  // Global keyboard shortcut: Ctrl/Cmd+K -> Command Palette
+  // Global Omalauncher keyboard shortcuts (ignoring inputs/textareas/selects)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setOverlay((curr) => (curr === LauncherOverlay.PALETTE ? null : LauncherOverlay.PALETTE));
+        return;
+      }
+      if (isEditable) return;
+
+      if (e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'd') { e.preventDefault(); setOverlay(LauncherOverlay.PALETTE); }
+        else if (k === 't') { e.preventDefault(); setOverlay(LauncherOverlay.CONSOLE); }
+        else if (k === 'g') { e.preventDefault(); setOverlay(null); setFeaturePage({ type: 'gym' }); }
+        else if (k === 'l') { e.preventDefault(); setOverlay(null); setFeaturePage({ type: 'lumen' }); }
+        else if (k === 's') { e.preventDefault(); setOverlay(LauncherOverlay.APPEARANCE); }
+        else if (k === 'o') { e.preventDefault(); setOmaracleOpen((v) => !v); }
+        else if (k === 'i') { e.preventDefault(); setOverlay(null); setFeaturePage({ type: 'inbox' }); }
+        else if (k === 'w') { e.preventDefault(); setWheelOpen((v) => !v); }
+        else if (k === 'e') {
+          e.preventDefault();
+          setStore((s) => {
+            const nextVal = !s.appearance.eInkMode;
+            flashNotice(nextVal ? 'E-Ink mode enabled.' : 'E-Ink mode disabled.');
+            return { ...s, appearance: { ...s.appearance, eInkMode: nextVal } };
+          });
+        }
+        else if (k === 'r') {
+          e.preventDefault();
+          const next = nextArtWallpaper(store.appearance.artWallpaperId);
+          setStore((s) => ({
+            ...s,
+            appearance: {
+              ...s.appearance,
+              artAutoRotate: false,
+              backdrop: BackdropStyle.ART,
+              artWallpaperId: next.id,
+              backdropDim: next.defaultDim,
+              palette: next.palette,
+              customPalette: null,
+              accent: '',
+            },
+          }));
+          flashNotice(`Wallpaper: ${next.title} (${next.inspiredBy})`);
+        }
+        else if (k === ' ') { e.preventDefault(); setMenuOpen((v) => !v); }
+        return;
+      }
+
+      if (e.key === 'Escape' && (appOptions || wheelOpen || menuOpen || omaracleOpen || overlay || featurePage)) {
+        if (appOptions) setAppOptions(null);
+        else if (wheelOpen) setWheelOpen(false);
+        else if (omaracleOpen) setOmaracleOpen(false);
+        else if (menuOpen) setMenuOpen(false);
+        else if (overlay) setOverlay(null);
+        else setFeaturePage(null);
+        return;
+      }
+
+      if (!overlay && !featurePage && panel === LauncherPanel.HOME && /^[1-9]$/.test(e.key)) {
+        const idx = parseInt(e.key, 10) - 1;
+        if (idx < pageCount) {
+          setActiveHomePage(idx);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  const flashNotice = useCallback((msg: string) => {
-    setNotice(msg);
-    window.setTimeout(() => {
-      setNotice((curr) => (curr === msg ? null : curr));
-    }, 3200);
-  }, []);
+  }, [appOptions, featurePage, flashNotice, menuOpen, omaracleOpen, overlay, pageCount, panel, store.appearance.artWallpaperId, wheelOpen]);
 
   const appendConsole = useCallback((input: string, output: string, isError = false) => {
     setConsoleEntries((prev) => [
@@ -160,10 +550,313 @@ export function App() {
     ]);
   }, []);
 
+  const applyRecipe = useCallback(
+    (recipe: Recipe) => {
+      setStore((s) => {
+        const ws = { ...s.workspaces };
+        if (recipe.workspaceId) {
+          ws.activeId = recipe.workspaceId;
+          if (recipe.next) {
+            ws.spaces = ws.spaces.map((sp) => (sp.id === recipe.workspaceId ? { ...sp, next: recipe.next } : sp));
+          }
+        }
+        if (recipe.minutes > 0) {
+          ws.timerEndsAt = Date.now() + recipe.minutes * 60_000;
+        }
+        return { ...s, workspaces: ws };
+      });
+      setFeaturePage({ type: 'brief' });
+      flashNotice(`Ran recipe “${recipe.name}”.`);
+    },
+    [flashNotice]
+  );
+
+  const runAutomationRule = useCallback(
+    (rule: AutomationRule, silent = false) => {
+      setStore((s) => ({
+        ...s,
+        appearance: {
+          ...presetSettings(rule.preset),
+          pageCount: s.appearance.pageCount,
+          showBrand: s.appearance.showBrand,
+        },
+        workspaces: rule.focusMinutes
+          ? { ...s.workspaces, timerEndsAt: Date.now() + rule.focusMinutes * 60_000 }
+          : s.workspaces,
+      }));
+      if (!silent) {
+        flashNotice(
+          `Applied “${rule.name}”${rule.focusMinutes ? ` · ${rule.focusMinutes}m focus started` : ''}.`
+        );
+      }
+    },
+    [flashNotice]
+  );
+
+  // Fire enabled time-window automation only when the active rule transitions
+  useEffect(() => {
+    const check = () => {
+      const match = findActiveAutomation(store.automations, new Date());
+      const nextId = match?.id ?? null;
+      if (nextId && nextId !== lastAutoRuleRef.current) {
+        lastAutoRuleRef.current = nextId;
+        runAutomationRule(match!, false);
+      } else if (!nextId) {
+        lastAutoRuleRef.current = null;
+      }
+    };
+    check();
+    const id = window.setInterval(check, 60_000);
+    return () => window.clearInterval(id);
+  }, [runAutomationRule, store.automations]);
+
+  // Gently rotate fine-art wallpaper across morning, afternoon, evening, and night when enabled
+  useEffect(() => {
+    if (!store.appearance.artAutoRotate) return;
+    const syncArt = () => {
+      const target = artWallpaperForTime(new Date());
+      setStore((s) => {
+        if (!s.appearance.artAutoRotate) return s;
+        if (s.appearance.backdrop === BackdropStyle.ART && s.appearance.artWallpaperId === target.id) return s;
+        return {
+          ...s,
+          appearance: {
+            ...s.appearance,
+            backdrop: BackdropStyle.ART,
+            artWallpaperId: target.id,
+            backdropDim: target.defaultDim,
+            palette: target.palette,
+            customPalette: null,
+            accent: '',
+          },
+        };
+      });
+    };
+    syncArt();
+    const id = window.setInterval(syncArt, 5 * 60_000);
+    return () => window.clearInterval(id);
+  }, [store.appearance.artAutoRotate]);
+
+  // Apply E-Ink / scheduled bedtime grayscale filter cleanly on <html>
+  useEffect(() => {
+    const syncEink = () => {
+      const sched = store.appearance.grayscaleSchedule;
+      const inWindow = Boolean(
+        sched?.enabled && isHourInWindow(new Date().getHours(), sched.startHour, sched.endHour)
+      );
+      const active = Boolean(store.appearance.eInkMode || inWindow);
+      const root = document.documentElement;
+      root.classList.remove('shambo-eink-mono', 'shambo-eink-paper');
+      if (active) {
+        root.classList.add(
+          store.appearance.grayscaleTone === 'paper' ? 'shambo-eink-paper' : 'shambo-eink-mono'
+        );
+      }
+    };
+    syncEink();
+    const id = window.setInterval(syncEink, 60_000);
+    return () => window.clearInterval(id);
+  }, [
+    store.appearance.eInkMode,
+    store.appearance.grayscaleSchedule,
+    store.appearance.grayscaleTone,
+  ]);
+
   const runCommand = useCallback(
     (raw: string, fromConsole = false) => {
       const trimmed = raw.trim();
       if (!trimmed) return;
+      if (trimmed.toLowerCase() === 'shambo' || trimmed.toLowerCase().startsWith('shambo ')) {
+        const rest = trimmed.slice(6).trim();
+        const [sub = 'help', ...args] = rest.split(/\s+/);
+        const key = sub.toLowerCase();
+        let output = '';
+        if (key === 'battery') {
+          output = JSON.stringify({ level: readings.batteryText, detail: readings.batteryDetail }, null, 2);
+        } else if (key === 'devices') {
+          output = JSON.stringify(
+            {
+              deviceId: store.deviceId,
+              devices: store.devices.map((d) => ({
+                id: d.id,
+                name: d.name,
+                platform: d.platform,
+                connected: d.connected,
+                flags: d.flags,
+              })),
+            },
+            null,
+            2
+          );
+        } else if (key === 'auto') {
+          const active = findActiveAutomation(store.automations, new Date());
+          output = JSON.stringify(
+            {
+              activeId: active?.id ?? null,
+              rules: store.automations.map((r) => ({
+                id: r.id,
+                name: r.name,
+                enabled: r.enabled,
+                window: `${String(r.startHour).padStart(2, '0')}:00-${String(r.endHour).padStart(2, '0')}:00`,
+                preset: r.preset,
+              })),
+            },
+            null,
+            2
+          );
+        } else if (key === 'notify') {
+          const title = args[0] || 'SHAMBO';
+          const body = args.slice(1).join(' ') || 'Notification sent from CLI.';
+          const item = {
+            id: `ntf-${Date.now()}`,
+            source: 'SHAMBO CLI',
+            title,
+            body,
+            priority: 'normal' as const,
+            createdAt: Date.now(),
+            read: false,
+            pinned: false,
+          };
+          setStore((s) => ({ ...s, notifications: [item, ...s.notifications] }));
+          output = JSON.stringify({ ok: true, id: item.id, title, body }, null, 2);
+          flashNotice(`Queued notification: ${title}`);
+        } else if (key === 'essay') {
+          output = JSON.stringify(
+            store.essays.map((e) => ({ id: e.id, topic: e.topic ?? 'note', title: e.title, source: e.source, readMinutes: e.readMinutes, favorite: Boolean(e.favorite) })),
+            null,
+            2
+          );
+        } else if (key === 'art') {
+          output = JSON.stringify(
+            ART_WALLPAPERS.map((w) => ({ id: w.id, title: w.title, movement: w.movement, inspiredBy: w.inspiredBy, palette: w.palette })),
+            null,
+            2
+          );
+        } else if (key === 'sync') {
+          output = JSON.stringify(
+            {
+              signedIn: Boolean(cloudUser),
+              email: cloudUser?.email ?? null,
+              autoSync: cloudPrefs.autoSync,
+              lastSyncedAt: cloudLastSyncedAt,
+              deviceId: store.deviceId,
+              flags: cloudPrefs.flags,
+            },
+            null,
+            2
+          );
+        } else if (key === 'version') {
+          output = JSON.stringify(
+            {
+              name: 'SHAMBO',
+              version: APP_VERSION_NAME,
+              versionCode: APP_VERSION_CODE,
+              theme: store.appearance.palette,
+              face: homeFace,
+              pages: pageCount,
+              deviceId: store.deviceId,
+            },
+            null,
+            2
+          );
+        } else {
+          output = JSON.stringify(
+            {
+              cli: 'shambo <subcommand>',
+              subcommands: ['battery', 'devices', 'auto', 'art', 'sync', 'notify <title> [body]', 'essay', 'version'],
+              quickCapture: ['note <text>', 'todo <text>', 'idea <text>'],
+            },
+            null,
+            2
+          );
+        }
+        setCommandHistory((h) => [...h.slice(-49), trimmed]);
+        appendConsole(trimmed, output, false);
+        if (!fromConsole) setOverlay(LauncherOverlay.CONSOLE);
+        return;
+      }
+      if (trimmed.toLowerCase() === 'art' || trimmed.toLowerCase().startsWith('art ')) {
+        const arg = trimmed.slice(3).trim().toLowerCase();
+        const chosen =
+          !arg || arg === 'next'
+            ? nextArtWallpaper(store.appearance.artWallpaperId)
+            : findArtWallpaperByKeyword(arg);
+        if (!chosen) {
+          appendConsole(trimmed, `Art wallpapers: ${ART_WALLPAPERS.map((w) => w.id).join(', ')}`, true);
+          if (!fromConsole) setOverlay(LauncherOverlay.CONSOLE);
+          return;
+        }
+        setStore((s) => ({
+          ...s,
+          appearance: {
+            ...s.appearance,
+            artAutoRotate: false,
+            backdrop: BackdropStyle.ART,
+            artWallpaperId: chosen.id,
+            backdropDim: chosen.defaultDim,
+            palette: chosen.palette,
+            customPalette: null,
+            accent: '',
+          },
+        }));
+        flashNotice(`Art wallpaper: ${chosen.title} (${chosen.inspiredBy})`);
+        if (fromConsole) appendConsole(trimmed, `Switched art wallpaper to ${chosen.title}.`);
+        return;
+      }
+      const quickMatch = trimmed.match(/^(note|todo|idea)\s+(.+)$/i);
+      if (quickMatch) {
+        const prefix = quickMatch[1].toLowerCase();
+        const text = quickMatch[2].trim();
+        const isTodo = prefix === 'todo';
+        const wsId = store.workspaces.activeId ?? store.workspaces.spaces[0]?.id ?? '';
+        const item: SavedItem = {
+          id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          kind: isTodo ? ItemKind.ACTION : ItemKind.NOTE,
+          title: text.slice(0, 72),
+          body: text,
+          category: isTodo ? 'To-do' : prefix === 'idea' ? 'Idea' : 'Quick note',
+          workspaceId: wsId,
+          suggestion: 'Captured via quick stream',
+          dueOn: isTodo ? todayIsoDate() : '',
+          createdAt: Date.now(),
+          tags: [prefix, 'tui-stream'],
+          suggestedTags: [],
+          sourceItemId: '',
+        };
+        setStore((s) => ({
+          ...s,
+          workspaces: {
+            ...s.workspaces,
+            items: [item, ...s.workspaces.items],
+          },
+        }));
+        setCommandHistory((h) => [...h.slice(-49), trimmed]);
+        const wsName = store.workspaces.spaces.find((w) => w.id === wsId)?.name ?? 'Workspace';
+        flashNotice(`Saved ${item.category.toLowerCase()} to ${wsName}.`);
+        if (fromConsole) appendConsole(trimmed, `Saved ${item.category}: "${item.title}" → ${wsName}`);
+        return;
+      }
+      if (trimmed.toLowerCase() === 'eink' || trimmed.toLowerCase().startsWith('eink ')) {
+        const arg = trimmed.slice(4).trim().toLowerCase();
+        setStore((s) => {
+          const nextVal =
+            arg === 'on' ? true : arg === 'off' ? false : !s.appearance.eInkMode;
+          flashNotice(nextVal ? 'E-Ink mode enabled.' : 'E-Ink mode disabled.');
+          if (fromConsole) appendConsole(trimmed, `E-Ink mode ${nextVal ? 'ON' : 'OFF'}.`);
+          return { ...s, appearance: { ...s.appearance, eInkMode: nextVal } };
+        });
+        return;
+      }
+      if (['omaracle', 'orb', 'voice'].includes(trimmed.toLowerCase())) {
+        setOverlay(null);
+        setOmaracleOpen(true);
+        return;
+      }
+      if (trimmed.toLowerCase() === 'wheel') {
+        setOverlay(null);
+        setWheelOpen(true);
+        return;
+      }
       setCommandHistory((h) => [...h.slice(-49), trimmed]);
 
       const res = executeCommand(trimmed, DEFAULT_APPS, store.appearance.palette, commandHistory);
@@ -193,9 +886,24 @@ export function App() {
           if (fromConsole) appendConsole(trimmed, `Searching apps for “${res.query}”.`);
           return;
         case 'theme':
-          setStore((s) => ({ ...s, appearance: { ...s.appearance, palette: res.profile } }));
-          flashNotice(`Switched palette to ${res.profile.toLowerCase()}.`);
+          setStore((s) => ({
+            ...s,
+            appearance: { ...s.appearance, palette: res.profile, customPalette: null },
+          }));
+          flashNotice(`Switched theme to ${res.profile.toLowerCase().replace(/_/g, ' ')}.`);
           if (fromConsole) appendConsole(trimmed, `Theme changed to ${res.profile}.`);
+          return;
+        case 'face':
+          setStore((s) => ({ ...s, appearance: { ...s.appearance, homeFace: res.face } }));
+          setFeaturePage(null);
+          setPanel(LauncherPanel.HOME);
+          flashNotice(`Home face set to ${HOME_FACE_META[res.face].label}.`);
+          if (fromConsole) appendConsole(trimmed, `Face switched to ${res.face}.`);
+          return;
+        case 'page':
+          setFeaturePage(null);
+          setPanel(LauncherPanel.HOME);
+          setActiveHomePage(Math.max(0, Math.min(pageCount - 1, res.page)));
           return;
         case 'appearance':
           setOverlay(LauncherOverlay.APPEARANCE);
@@ -219,9 +927,8 @@ export function App() {
             flashNotice(`Started ${res.request.minutes}-minute focus timer.`);
           }
           if (res.request.kind === 'recipes' && res.request.run) {
-            const rec = store.workspaces.recipes.find((r) =>
-              r.name.toLowerCase().includes(res.request.kind === 'recipes' ? res.request.name.toLowerCase() : '')
-            );
+            const targetName = res.request.name.toLowerCase();
+            const rec = store.workspaces.recipes.find((r) => r.name.toLowerCase().includes(targetName));
             if (rec) {
               applyRecipe(rec);
               return;
@@ -234,7 +941,29 @@ export function App() {
         }
       }
     },
-    [appendConsole, commandHistory, flashNotice, readings.batteryDetail, readings.batteryText, store.appearance.palette, store.workspaces.recipes]
+    [
+      appendConsole,
+      applyRecipe,
+      cloudLastSyncedAt,
+      cloudPrefs.autoSync,
+      cloudPrefs.flags,
+      cloudUser,
+      commandHistory,
+      flashNotice,
+      homeFace,
+      pageCount,
+      readings.batteryDetail,
+      readings.batteryText,
+      store.appearance.artWallpaperId,
+      store.appearance.palette,
+      store.automations,
+      store.deviceId,
+      store.devices,
+      store.essays,
+      store.workspaces.activeId,
+      store.workspaces.recipes,
+      store.workspaces.spaces,
+    ]
   );
 
   const launchApp = useCallback(
@@ -245,22 +974,37 @@ export function App() {
     [flashNotice, runCommand]
   );
 
-  const applyRecipe = (recipe: Recipe) => {
-    setStore((s) => {
-      const ws = { ...s.workspaces };
-      if (recipe.workspaceId) {
-        ws.activeId = recipe.workspaceId;
-        if (recipe.next) {
-          ws.spaces = ws.spaces.map((sp) => (sp.id === recipe.workspaceId ? { ...sp, next: recipe.next } : sp));
+  const startVoicePrompt = () => {
+    const win = window as unknown as {
+      SpeechRecognition?: new () => { lang: string; onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onerror: () => void; onend: () => void; start: () => void };
+      webkitSpeechRecognition?: new () => { lang: string; onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onerror: () => void; onend: () => void; start: () => void };
+    };
+    const SR = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!SR) {
+      flashNotice('Voice dictation is not supported in this browser.');
+      return;
+    }
+    try {
+      const recog = new SR();
+      recog.lang = 'en-US';
+      setListeningVoice(true);
+      recog.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript ?? '';
+        if (transcript) {
+          setPromptDraft(transcript);
+          flashNotice(`Heard: “${transcript}”`);
         }
-      }
-      if (recipe.minutes > 0) {
-        ws.timerEndsAt = Date.now() + recipe.minutes * 60_000;
-      }
-      return { ...s, workspaces: ws };
-    });
-    setFeaturePage({ type: 'brief' });
-    flashNotice(`Ran recipe “${recipe.name}”.`);
+      };
+      recog.onerror = () => {
+        setListeningVoice(false);
+        flashNotice('Could not capture voice input.');
+      };
+      recog.onend = () => setListeningVoice(false);
+      recog.start();
+    } catch {
+      setListeningVoice(false);
+      flashNotice('Voice input unavailable.');
+    }
   };
 
   const pinAction = (title: string, command: string) => {
@@ -319,14 +1063,12 @@ export function App() {
     );
   };
 
-  const addHomeWidget = (kind: 'label' | 'zarchiver' | 'pet') => {
+  const addHomeWidget = (kind: 'label' | 'pet') => {
     const id = `w-${kind}-${Date.now()}`;
     const widget: HomeWidget =
       kind === 'label'
-        ? { id, kind: 'label', label: 'LAbel', style: { ...DEFAULT_LABEL_STYLE } }
-        : kind === 'pet'
-        ? { id, kind: 'pet', label: 'Unlock Pet' }
-        : { id, kind: 'zarchiver', label: 'ZArchiver' };
+        ? { id, kind: 'label', label: 'LAbel', style: { ...DEFAULT_LABEL_STYLE }, page: activeHomePage }
+        : { id, kind: 'pet', label: 'Unlock Pet', page: activeHomePage };
     setStore((s) => ({
       ...s,
       widgets: {
@@ -335,7 +1077,7 @@ export function App() {
       },
     }));
     setPickerOpen(false);
-    flashNotice(`Added ${widget.label} card to Home.`);
+    flashNotice(`Added ${widget.label} card to Home page ${activeHomePage + 1}.`);
   };
 
   const moveWidgetPlacement = (widgetId: string, target: WidgetPlacement) => {
@@ -363,20 +1105,81 @@ export function App() {
     });
   };
 
-  const handleImportBackup = (file: File) => {
+  const installOwlWidget = (spec: CustomOwlWidgetSpec, page: number) => {
+    const id = `w-owl-${spec.id}-${Date.now()}`;
+    const widget: HomeWidget = { id, kind: 'owl', label: spec.name, owlSpec: spec, page };
+    setStore((s) => ({
+      ...s,
+      widgets: {
+        widgets: [...s.widgets.widgets, widget],
+        placements: { ...s.widgets.placements, [id]: 'Home' },
+      },
+    }));
+  };
+
+  const handleExportEncrypted = async (passphrase: string) => {
+    const envelope = await encryptPayload({ ...store, exportedAt: new Date().toISOString() }, passphrase);
+    downloadEncryptedFile(envelope, todayIsoDate());
+    flashNotice(`Encrypted vault exported (checksum ${envelope.checksum}).`);
+  };
+
+  const handleImportBackup = (file: File, passphrase?: string) => {
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as ShamboBackup;
-        if (!parsed.appearance || !parsed.workspaces) throw new Error('Invalid format');
-        setStore(parsed);
-        flashNotice('Backup restored successfully.');
-      } catch {
-        flashNotice('Could not restore backup file.');
+        const parsed = JSON.parse(String(reader.result));
+        if (isEncryptedEnvelope(parsed)) {
+          if (!passphrase || passphrase.trim().length < 4) {
+            flashNotice('Enter your vault passphrase above before importing a .shambo.enc file.');
+            return;
+          }
+          const decrypted = await decryptPayload<ShamboBackup>(parsed, passphrase);
+          setStore(sanitizeState(decrypted));
+          flashNotice('Encrypted vault unlocked and restored.');
+          return;
+        }
+        if (!parsed || typeof parsed !== 'object' || !parsed.appearance || !parsed.workspaces) {
+          throw new Error('Invalid format');
+        }
+        setStore(sanitizeState(parsed));
+        flashNotice('Backup validated and restored.');
+      } catch (err) {
+        flashNotice(err instanceof Error ? err.message : 'Could not restore backup file.');
       }
     };
     reader.readAsText(file);
   };
+
+  // Handle PWA shortcut (?cmd=...) & Android Web Share Target (?text=...&title=...&url=...) on boot
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const cmd = params.get('cmd');
+    const sharedText = [params.get('title'), params.get('text'), params.get('url')].filter(Boolean).join('\n');
+    if (cmd) {
+      runCommand(cmd, false);
+      window.history.replaceState({}, '', window.location.pathname);
+    } else if (sharedText) {
+      const item: SavedItem = {
+        id: `share-${Date.now()}`,
+        kind: ItemKind.NOTE,
+        title: params.get('title') || 'Shared Capture',
+        body: sharedText,
+        category: 'Share',
+        workspaceId: store.workspaces.activeId,
+        suggestion: '',
+        dueOn: '',
+        createdAt: Date.now(),
+        tags: ['shared'],
+        suggestedTags: [],
+        sourceItemId: '',
+      };
+      setStore((s) => ({ ...s, workspaces: { ...s.workspaces, items: [item, ...s.workspaces.items] } }));
+      setFeaturePage({ type: 'item', id: item.id });
+      flashNotice('Saved shared content into your active workspace.');
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const favorites = useMemo(
     () =>
@@ -393,7 +1196,33 @@ export function App() {
   const dueReminders = store.workspaces.items.filter(
     (it) => it.dueOn && it.dueOn <= todayIsoDate() && (!it.workspaceId || it.workspaceId === activeWorkspace?.id)
   );
-  const homeWidgets = store.widgets.widgets.filter((w) => store.widgets.placements[w.id] === 'Home' || !store.widgets.placements[w.id]);
+  const homeWidgets = store.widgets.widgets.filter((w) => {
+    const isHome = store.widgets.placements[w.id] === 'Home' || !store.widgets.placements[w.id];
+    if (!isHome) return false;
+    const p = w.page ?? 0;
+    return editingHome || p === activeHomePage;
+  });
+
+  const submitPrompt = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = promptDraft.trim();
+    if (!q) {
+      setOverlay(LauncherOverlay.PALETTE);
+      return;
+    }
+    const lower = q.toLowerCase();
+    // Friendly natural prompt routing
+    if (lower.startsWith('find ') || lower.startsWith('photo ')) {
+      setFeaturePage({ type: 'lumen', tab: 'search' });
+    } else if (lower.includes('workout') || lower.includes('train') || lower.includes('gym')) {
+      runCommand('gym', false);
+    } else if (lower.includes('photo') || lower.includes('gallery') || lower.includes('lumen')) {
+      runCommand('lumen', false);
+    } else {
+      runCommand(q, false);
+    }
+    setPromptDraft('');
+  };
 
   const dockEl = (
     <div
@@ -406,7 +1235,7 @@ export function App() {
       }`}
     >
       {panel === LauncherPanel.HOME && !editingHome && favorites.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {favorites.map((app) => (
             <button
               key={app.component}
@@ -414,53 +1243,74 @@ export function App() {
               onClick={() => launchApp(app)}
               style={{
                 borderColor: palette.line,
-                backgroundColor: `${palette.panel}B8`,
+                backgroundColor: `${palette.panel}E6`,
                 color: palette.text,
+                borderRadius: `${Math.round(store.appearance.glass.corners * 16)}px`,
               }}
-              className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-xl border px-3 text-xs font-medium backdrop-blur-md transition-colors hover:border-[var(--shambo-primary)]"
+              className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 border px-2.5 text-xs font-medium backdrop-blur-md transition-colors hover:border-[var(--shambo-primary)]"
             >
-              <AppIcon iconKey={app.iconKey} accent={app.accent} size={14} className="!h-6 !w-6 !rounded-lg" />
-              <span className="whitespace-nowrap">{app.label}</span>
+              <AppIcon iconKey={app.iconKey} accent={app.accent} size={13} className="!h-5 !w-5 !rounded-sm" />
+              <span className="whitespace-nowrap font-mono text-[11px]">{app.label}</span>
             </button>
           ))}
         </div>
       )}
 
-      <div
+      <form
+        onSubmit={submitPrompt}
         style={{
-          ...glassCss(palette, store.appearance, { minimumOpacity: 0.56 }),
+          ...glassCss(palette, store.appearance, { minimumOpacity: 0.78 }),
           padding: '6px 8px',
         }}
         className="flex items-center gap-2"
       >
+        <span className="pl-2 font-mono text-base font-bold" style={{ color: palette.primary }}>
+          ›
+        </span>
+        <input
+          value={promptDraft}
+          onChange={(e) => setPromptDraft(e.target.value)}
+          placeholder={
+            store.appearance.dock === DockStyle.COMPACT
+              ? 'Command...'
+              : 'Command, gym, lumen, theme gruvbox, face terminal...'
+          }
+          className="min-h-[40px] min-w-0 flex-1 bg-transparent font-mono text-xs outline-none placeholder:opacity-60 sm:text-sm"
+          style={{ color: palette.text }}
+        />
+        <button
+          type="button"
+          onClick={startVoicePrompt}
+          aria-label="Voice prompt"
+          title="Voice dictation"
+          className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center border transition-colors oma-hover"
+          style={{
+            borderColor: listeningVoice ? palette.primary : palette.line,
+            color: listeningVoice ? palette.primary : palette.muted,
+          }}
+        >
+          <Mic size={15} />
+        </button>
         <button
           type="button"
           onClick={() => setOverlay(LauncherOverlay.PALETTE)}
-          style={{
-            borderColor: palette.line,
-            backgroundColor: `${palette.background}7A`,
-            color: palette.text,
-          }}
-          className="flex min-h-[46px] flex-1 cursor-pointer items-center gap-2.5 rounded-lg border px-3.5 text-left text-sm transition-colors hover:border-[var(--shambo-primary)]"
+          aria-label="Command Palette"
+          title="Command Palette (Ctrl+K)"
+          className="hidden h-9 cursor-pointer items-center border px-2.5 font-mono text-[11px] oma-hover sm:inline-flex"
+          style={{ borderColor: palette.line, color: palette.muted }}
         >
-          <span className="text-base font-bold" style={{ color: palette.primary }}>
-            ›
-          </span>
-          <span className="truncate opacity-90">
-            {store.appearance.dock === DockStyle.COMPACT ? 'Search' : 'Search apps or commands'}
-          </span>
-          <span className="ml-auto hidden text-[11px] opacity-55 sm:inline">Ctrl+K</span>
+          Ctrl+K
         </button>
         <TerminalButton
           palette={palette}
-          className="min-h-[46px]"
+          className="min-h-[36px]"
           style={{ color: palette.primary }}
           onClick={() => setOverlay(LauncherOverlay.CONSOLE)}
         >
-          <Terminal size={15} />
-          Console
+          <Terminal size={14} />
+          <span className="hidden sm:inline">Console</span>
         </TerminalButton>
-      </div>
+      </form>
     </div>
   );
 
@@ -504,10 +1354,11 @@ export function App() {
   const featureTitle = (() => {
     if (!featurePage) return '';
     switch (featurePage.type) {
-      case 'big_brother': return 'Big Brother';
+      case 'big_brother': return 'Big Brother × Lumen';
       case 'workspaces': return 'Workspaces';
       case 'recipes': return 'Recipes';
       case 'brief': return 'Briefing and focus';
+      case 'inbox': return 'Notification Inbox';
       case 'find': return 'Saved items';
       case 'guide': return 'Guide';
       case 'money': return 'Money';
@@ -516,6 +1367,10 @@ export function App() {
       case 'split': return 'Split bill';
       case 'calc': return 'Calculator';
       case 'pet': return 'Unlock Pet';
+      case 'gym': return 'GymMane';
+      case 'lumen': return 'Big Brother × Lumen';
+      case 'widgets_store': return '.owl Widget Store';
+      case 'files': return 'Files';
       case 'item': return 'Item';
     }
   })();
@@ -598,68 +1453,36 @@ export function App() {
         );
 
       case HomeSection.RESUME: {
-        const timerEnds = store.workspaces.timerEndsAt;
-        const remainingSec = timerEnds > 0 ? Math.max(0, Math.ceil((timerEnds - nowTick) / 1000)) : 0;
-        if (!activeWorkspace && dueReminders.length === 0 && timerEnds <= 0) return null;
         return (
-          <TerminalCard key={section} title="Today" appearance={store.appearance} palette={palette}>
-            {activeWorkspace && (
-              <div className="flex flex-col gap-1.5">
-                <div className="text-sm font-semibold" style={{ color: palette.text }}>
-                  {activeWorkspace.name}
-                </div>
-                {activeWorkspace.next && (
-                  <div className="text-xs" style={{ color: palette.muted }}>
-                    {activeWorkspace.next}
-                  </div>
-                )}
-                <div className="pt-1">
-                  <TerminalButton
-                    palette={palette}
-                    onClick={() => {
-                      const nextItem = store.workspaces.items.find(
-                        (i) => i.id === activeWorkspace.nextItemId && i.workspaceId === activeWorkspace.id
-                      );
-                      if (nextItem) setFeaturePage({ type: 'item', id: nextItem.id });
-                      else setFeaturePage({ type: 'workspaces', query: '' });
-                    }}
-                  >
-                    {activeWorkspace.nextItemId ? 'Open next item' : 'Resume workspace'}
-                  </TerminalButton>
-                </div>
-              </div>
-            )}
-            {timerEnds > 0 && (
-              <button
-                type="button"
-                onClick={() => setFeaturePage({ type: 'brief' })}
-                className="cursor-pointer text-left text-xs font-semibold tabular-nums hover:underline"
-                style={{ color: palette.primary }}
-              >
-                {remainingSec > 0
-                  ? `Focus timer · ${Math.floor(remainingSec / 60)}:${String(remainingSec % 60).padStart(2, '0')}`
-                  : 'Focus timer finished'}
-              </button>
-            )}
-            {dueReminders.length > 0 && (
-              <div className="flex flex-col gap-1.5 border-t pt-2.5" style={{ borderColor: palette.line }}>
-                <span className="text-xs font-medium" style={{ color: palette.muted }}>
-                  Due reminders
-                </span>
-                {dueReminders.slice(0, 3).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setFeaturePage({ type: 'item', id: item.id })}
-                    style={{ borderColor: palette.line, backgroundColor: `${palette.background}55`, color: palette.text }}
-                    className="min-h-[38px] cursor-pointer rounded-lg border px-3 text-left text-xs font-medium hover:border-[var(--shambo-primary)]"
-                  >
-                    {item.title}
-                  </button>
-                ))}
-              </div>
-            )}
-          </TerminalCard>
+          <DailyBriefCard
+            key={section}
+            appearance={store.appearance}
+            palette={palette}
+            gym={store.gym}
+            money={store.money}
+            essays={store.essays}
+            automations={store.automations}
+            activeWorkspace={activeWorkspace ?? null}
+            dueReminders={dueReminders}
+            timerEndsAt={store.workspaces.timerEndsAt}
+            nowTick={nowTick}
+            onOpenGym={() => setFeaturePage({ type: 'gym' })}
+            onOpenMoney={() => setFeaturePage({ type: 'money' })}
+            onOpenWorkspace={() => setFeaturePage({ type: 'workspaces', query: '' })}
+            onOpenBrief={() => setFeaturePage({ type: 'brief' })}
+            onOpenItem={(id) => setFeaturePage({ type: 'item', id })}
+            onToggleEssayFavorite={(essayId) =>
+              setStore((s) => ({
+                ...s,
+                essays: s.essays.map((e) => (e.id === essayId ? { ...e, favorite: !e.favorite } : e)),
+              }))
+            }
+            onStartFocus={(minutes) => {
+              const ends = Date.now() + minutes * 60_000;
+              setStore((s) => ({ ...s, workspaces: { ...s.workspaces, timerEndsAt: ends } }));
+              flashNotice(`Started ${minutes}-minute focus sprint.`);
+            }}
+          />
         );
       }
 
@@ -678,7 +1501,7 @@ export function App() {
                     type="button"
                     onClick={() => unpinItem(item)}
                     aria-label={`Unpin ${item.title}`}
-                    className="inline-flex h-10 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-xs hover:bg-white/10"
+                    className="inline-flex h-10 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-xs oma-hover"
                     style={{ color: palette.muted }}
                   >
                     <X size={14} />
@@ -715,7 +1538,7 @@ export function App() {
                     type="button"
                     onClick={() => setStackIdx((i) => (i - 1 + homeWidgets.length) % homeWidgets.length)}
                     aria-label="Previous widget card"
-                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md hover:bg-white/10"
+                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md oma-hover"
                   >
                     <ChevronLeft size={15} />
                   </button>
@@ -723,7 +1546,7 @@ export function App() {
                     type="button"
                     onClick={() => setStackIdx((i) => (i + 1) % homeWidgets.length)}
                     aria-label="Next widget card"
-                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md hover:bg-white/10"
+                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md oma-hover"
                   >
                     <ChevronRight size={15} />
                   </button>
@@ -733,13 +1556,48 @@ export function App() {
           >
             {visible.length === 0 ? (
               <div className="text-xs" style={{ color: palette.muted }}>
-                No widgets on Home. Tap Add widget to add LAbel, Unlock Pet, or ZArchiver.
+                No widgets on this page. Tap Add widget to add LAbel, Unlock Pet, or browse the .owl Store.
               </div>
             ) : (
               <div className="flex flex-col gap-3">
                 {visible.map((w) => (
                   <div key={w.id} className="flex flex-col gap-2">
-                    {w.kind === 'label' ? (
+                    {w.kind === 'owl' ? (
+                      <OwlWidgetCard
+                        spec={w.owlSpec}
+                        appearance={store.appearance}
+                        palette={palette}
+                        gym={store.gym}
+                        lumen={store.lumen}
+                        workspaces={store.workspaces}
+                        money={store.money}
+                        batteryText={readings.batteryText}
+                        networkText={readings.networkText}
+                        essays={store.essays}
+                        unlocksToday={store.petState.unlocksToday}
+                        unlockGoal={store.petSettings.dailyUnlockGoal}
+                        onCommand={(cmd) => runCommand(cmd, false)}
+                        onToggleEssayFavorite={(essayId) =>
+                          setStore((s) => ({
+                            ...s,
+                            essays: s.essays.map((e) => (e.id === essayId ? { ...e, favorite: !e.favorite } : e)),
+                          }))
+                        }
+                        onLogWater={(delta) =>
+                          setStore((s) => {
+                            const today = todayIsoDate();
+                            const nextCount = Math.max(0, (s.gym.waterCupsByDate[today] ?? 0) + delta);
+                            return {
+                              ...s,
+                              gym: {
+                                ...s.gym,
+                                waterCupsByDate: { ...s.gym.waterCupsByDate, [today]: nextCount },
+                              },
+                            };
+                          })
+                        }
+                      />
+                    ) : w.kind === 'label' ? (
                       <LabelMusicCard
                         appearance={store.appearance}
                         palette={palette}
@@ -760,7 +1618,7 @@ export function App() {
                     ) : w.kind === 'pet' ? (
                       <div
                         style={{ borderColor: palette.line, backgroundColor: `${palette.background}66` }}
-                        className="flex items-center justify-between gap-4 rounded-xl border p-3.5"
+                        className="flex items-center justify-between gap-4 border p-3.5"
                       >
                         <div className="flex items-center gap-3.5">
                           <PixelPetCanvas
@@ -789,23 +1647,44 @@ export function App() {
                     ) : (
                       <div
                         style={{ borderColor: palette.line, backgroundColor: `${palette.background}66` }}
-                        className="flex items-center justify-between gap-3 rounded-xl border p-4"
+                        className="flex items-center justify-between gap-3 border p-4"
                       >
                         <div>
                           <div className="text-sm font-semibold" style={{ color: palette.primary }}>
                             {w.label}
                           </div>
                           <div className="text-xs" style={{ color: palette.muted }}>
-                            Backup and archive tools available in Settings.
+                            Pinned Home card
                           </div>
                         </div>
-                        <TerminalButton palette={palette} onClick={() => setFeaturePage({ type: 'settings' })}>
-                          Backup
+                        <TerminalButton palette={palette} onClick={() => setFeaturePage({ type: 'files' })}>
+                          Open
                         </TerminalButton>
                       </div>
                     )}
                     {editingHome && (
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={w.page ?? 0}
+                          onChange={(e) => {
+                            const nextPage = Number(e.target.value);
+                            setStore((s) => ({
+                              ...s,
+                              widgets: {
+                                ...s.widgets,
+                                widgets: s.widgets.widgets.map((item) =>
+                                  item.id === w.id ? { ...item, page: nextPage } : item
+                                ),
+                              },
+                            }));
+                          }}
+                          className="border px-2 py-1.5 font-mono text-xs"
+                          style={{ borderColor: palette.line, backgroundColor: palette.background, color: palette.text }}
+                        >
+                          {Array.from({ length: pageCount }).map((_, idx) => (
+                            <option key={idx} value={idx}>Page {idx + 1}</option>
+                          ))}
+                        </select>
                         <TerminalButton palette={palette} onClick={() => moveWidgetPlacement(w.id, 'Deck')}>
                           Move to Deck
                         </TerminalButton>
@@ -847,94 +1726,75 @@ export function App() {
     <div className="relative flex min-h-screen flex-col">
       <BackdropCanvas appearance={store.appearance} palette={palette} />
 
-      <div className="relative z-10 mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 px-4 py-3 pb-8 sm:px-6">
-        {/* Header (Top Bar Contract) */}
-        <header className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-4 min-h-[48px]">
-            <div className="flex items-center gap-2.5 shrink-0">
-              {store.appearance.showBrand && (
+      {/* Authentic Omarchy Waybar */}
+      <OmarchyWaybar
+        palette={palette}
+        activePage={activeHomePage}
+        pageCount={pageCount}
+        activePanel={panel}
+        activeTheme={store.appearance.palette}
+        isCustomPalette={Boolean(store.appearance.customPalette)}
+        batteryText={readings.batteryText}
+        networkText={readings.networkText}
+        showBrand={store.appearance.showBrand}
+        unreadCount={store.notifications.filter((n) => !n.read && !(n.snoozedUntil && n.snoozedUntil > Date.now())).length}
+        cloudConnected={Boolean(cloudUser)}
+        onSelectPage={(idx) => {
+          setFeaturePage(null);
+          setPanel(LauncherPanel.HOME);
+          setActiveHomePage(idx);
+        }}
+        onOpenMenu={() => setMenuOpen(true)}
+        onOpenAppearance={() => setOverlay(LauncherOverlay.APPEARANCE)}
+        onOpenDeck={() => setOverlay(LauncherOverlay.DECK)}
+        onOpenOmaracle={() => setOmaracleOpen(true)}
+        onOpenInbox={() => {
+          setOverlay(null);
+          setFeaturePage({ type: 'inbox' });
+        }}
+        onOpenSync={() => {
+          setOverlay(null);
+          setFeaturePage({ type: 'settings' });
+        }}
+      />
+
+      <div className="relative z-10 mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 px-4 py-3 pb-10 sm:px-6">
+        {/* Sleek single-row panel switcher (brand, workspaces 1–5, Deck, and Appearance live in Waybar above) */}
+        {!featurePage && (
+          <nav
+            aria-label="Launcher panels"
+            style={{
+              ...glassCss(palette, store.appearance, { elevationMultiplier: 0.35 }),
+            }}
+            className="grid grid-cols-4 gap-1 p-1"
+          >
+            {[
+              { id: LauncherPanel.HOME, label: 'Home' },
+              { id: LauncherPanel.APPS, label: 'Apps' },
+              { id: LauncherPanel.FEATURES, label: 'Features' },
+              { id: LauncherPanel.SYSTEM, label: 'System' },
+            ].map((t) => {
+              const active = panel === t.id;
+              return (
                 <button
+                  key={t.id}
                   type="button"
                   onClick={() => {
-                    setFeaturePage(null);
-                    setPanel(LauncherPanel.HOME);
+                    setEditingHome(false);
+                    setPanel(t.id);
                   }}
-                  className="inline-flex cursor-pointer items-center gap-2.5"
+                  style={{
+                    backgroundColor: active ? `${palette.primary}22` : 'transparent',
+                    color: active ? palette.primary : palette.text,
+                  }}
+                  className="min-h-[40px] cursor-pointer whitespace-nowrap rounded-lg text-xs font-semibold transition-colors oma-hover"
                 >
-                  <img
-                    src="/shambo-mark.png"
-                    alt=""
-                    className="h-7 w-7 rounded-md"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).style.display = 'none';
-                    }}
-                  />
-                  <span
-                    className="whitespace-nowrap text-base font-bold tracking-[0.12em]"
-                    style={{ color: palette.text }}
-                  >
-                    SHAMBO
-                  </span>
+                  {t.label}
                 </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1 sm:gap-2">
-              <button
-                type="button"
-                onClick={() => setOverlay(LauncherOverlay.DECK)}
-                className="cursor-pointer whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition-colors hover:bg-white/10"
-                style={{ color: palette.primary }}
-              >
-                Deck
-              </button>
-              <button
-                type="button"
-                onClick={() => setOverlay(LauncherOverlay.APPEARANCE)}
-                className="cursor-pointer whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition-colors hover:bg-white/10"
-                style={{ color: palette.secondary }}
-              >
-                Appearance
-              </button>
-            </div>
-          </div>
-
-          {!featurePage && (
-            <nav
-              aria-label="Launcher panels"
-              style={{
-                ...glassCss(palette, store.appearance, { elevationMultiplier: 0.35 }),
-              }}
-              className="grid grid-cols-4 gap-1 p-1"
-            >
-              {[
-                { id: LauncherPanel.HOME, label: 'Home' },
-                { id: LauncherPanel.APPS, label: 'Apps' },
-                { id: LauncherPanel.FEATURES, label: 'Features' },
-                { id: LauncherPanel.SYSTEM, label: 'System' },
-              ].map((t) => {
-                const active = panel === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => {
-                      setEditingHome(false);
-                      setPanel(t.id);
-                    }}
-                    style={{
-                      backgroundColor: active ? `${palette.primary}22` : 'transparent',
-                      color: active ? palette.primary : palette.text,
-                    }}
-                    className="min-h-[42px] cursor-pointer whitespace-nowrap rounded-lg text-xs font-semibold transition-colors hover:bg-white/5"
-                  >
-                    {t.label}
-                  </button>
-                );
-              })}
-            </nav>
-          )}
-        </header>
+              );
+            })}
+          </nav>
+        )}
 
         {/* Top Dock */}
         {!featurePage && store.appearance.dockOnTop && dockEl}
@@ -961,8 +1821,34 @@ export function App() {
           </div>
         )}
 
-        {/* Feature Sub-screen OR Main Panel */}
-        <main className="flex flex-1 flex-col gap-4">
+        {/* Feature Sub-screen OR Main Panel (with touch swipe navigation on Home) */}
+        <main
+          className="flex flex-1 flex-col gap-4"
+          onTouchStart={(e) => {
+            if (featurePage || panel !== LauncherPanel.HOME) return;
+            const t = e.touches[0];
+            touchStartRef.current = { x: t.clientX, y: t.clientY };
+          }}
+          onTouchEnd={(e) => {
+            if (featurePage || panel !== LauncherPanel.HOME || !touchStartRef.current) return;
+            const t = e.changedTouches[0];
+            const dx = t.clientX - touchStartRef.current.x;
+            const dy = t.clientY - touchStartRef.current.y;
+            touchStartRef.current = null;
+            if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+              triggerHaptic(8);
+              if (dx < 0 && activeHomePage < pageCount - 1) setActiveHomePage((p) => p + 1);
+              else if (dx > 0 && activeHomePage > 0) setActiveHomePage((p) => p - 1);
+            } else if (dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.6 && window.scrollY < 8) {
+              const action = store.gestures.swipeDownHeader;
+              if (action === GestureAction.DECK) setOverlay(LauncherOverlay.DECK);
+              else if (action === GestureAction.SEARCH) setOverlay(LauncherOverlay.PALETTE);
+              else if (action === GestureAction.NOTIFICATIONS) setFeaturePage({ type: 'inbox' });
+              else if (action === GestureAction.CONSOLE) setOverlay(LauncherOverlay.CONSOLE);
+              else if (action === GestureAction.APPS) setPanel(LauncherPanel.APPS);
+            }
+          }}
+        >
           {featurePage ? (
             <>
               <div
@@ -977,7 +1863,7 @@ export function App() {
                       else setFeaturePage(null);
                     }}
                     aria-label="Back"
-                    className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-white/10"
+                    className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg oma-hover"
                     style={{ color: palette.primary }}
                   >
                     <ArrowLeft size={17} />
@@ -992,15 +1878,16 @@ export function App() {
               </div>
 
               {featurePage.type === 'big_brother' && (
-                <BigBrotherScreen
+                <BigBrotherLumenScreen
+                  key={`bb-${featurePage.section}`}
                   appearance={store.appearance}
                   palette={palette}
-                  section={featurePage.section}
+                  initialTab={featurePage.section === 'scan' ? 'scan' : featurePage.section === 'library' ? 'library' : 'capture'}
                   initialQuery={featurePage.query}
-                  scanResults={featurePage.scanResults}
+                  lumen={store.lumen}
                   items={store.workspaces.items}
                   activeWorkspaceId={store.workspaces.activeId}
-                  onChangeSection={(section) => setFeaturePage({ ...featurePage, section })}
+                  onUpdateLumen={(lumen) => setStore((s) => ({ ...s, lumen }))}
                   onSaveItem={(item) =>
                     setStore((s) => ({
                       ...s,
@@ -1139,16 +2026,51 @@ export function App() {
                   onCommand={(cmd) => runCommand(cmd, false)}
                 />
               )}
+              {featurePage.type === 'inbox' && (
+                <NotificationInbox
+                  appearance={store.appearance}
+                  palette={palette}
+                  notifications={store.notifications}
+                  onUpdate={(notifications) => setStore((s) => ({ ...s, notifications }))}
+                  onCommand={(cmd) => runCommand(cmd, false)}
+                  onNotice={flashNotice}
+                />
+              )}
               {featurePage.type === 'settings' && (
                 <SettingsScreen
                   appearance={store.appearance}
                   palette={palette}
                   gestures={store.gestures}
+                  radialSlots={store.radialSlots}
+                  automations={store.automations}
+                  deviceId={store.deviceId}
+                  devices={store.devices}
+                  cloudSync={{
+                    authReady,
+                    user: cloudUser,
+                    autoSync: cloudPrefs.autoSync,
+                    syncing: cloudSyncing,
+                    lastSyncedAt: cloudLastSyncedAt,
+                    error: cloudError,
+                    flags: cloudPrefs.flags,
+                    onSignIn: () => { void handleCloudSignIn(); },
+                    onSignOut: () => { void handleCloudSignOut(); },
+                    onToggleAutoSync: (autoSync) => setCloudPrefs((p) => ({ ...p, autoSync })),
+                    onToggleFlag: (key) =>
+                      setCloudPrefs((p) => ({ ...p, flags: { ...p.flags, [key]: !p.flags[key] } })),
+                    onPushNow: () => { void handleCloudPushNow(); },
+                    onPullNow: () => { void handleCloudPullNow(); },
+                  }}
                   onUpdateGestures={(gestures) => setStore((s) => ({ ...s, gestures }))}
+                  onUpdateRadialSlots={(radialSlots) => setStore((s) => ({ ...s, radialSlots }))}
+                  onUpdateAutomations={(automations) => setStore((s) => ({ ...s, automations }))}
+                  onRunAutomation={(rule) => runAutomationRule(rule, false)}
+                  onUpdateDevices={(devices) => setStore((s) => ({ ...s, devices }))}
                   onExportBackup={() => {
                     exportBackupJson(store);
                     flashNotice('Exported SHAMBO backup JSON.');
                   }}
+                  onExportEncrypted={handleExportEncrypted}
                   onImportBackup={handleImportBackup}
                   onResetAll={() => {
                     const fresh = createDefaultState();
@@ -1156,6 +2078,7 @@ export function App() {
                     flashNotice('Launcher data reset to defaults.');
                   }}
                   onCommand={(cmd) => runCommand(cmd, false)}
+                  onNotice={flashNotice}
                 />
               )}
               {featurePage.type === 'pet' && (
@@ -1169,32 +2092,172 @@ export function App() {
                   onNotice={flashNotice}
                 />
               )}
+              {featurePage.type === 'gym' && (
+                <GymManeScreen
+                  appearance={store.appearance}
+                  palette={palette}
+                  data={store.gym}
+                  initialTab={featurePage.tab}
+                  onUpdate={(gym) => setStore((s) => ({ ...s, gym }))}
+                  onNotice={flashNotice}
+                />
+              )}
+              {featurePage.type === 'lumen' && (
+                <BigBrotherLumenScreen
+                  key={`lum-${featurePage.tab ?? 'photos'}`}
+                  appearance={store.appearance}
+                  palette={palette}
+                  initialTab={featurePage.tab ?? 'photos'}
+                  lumen={store.lumen}
+                  items={store.workspaces.items}
+                  activeWorkspaceId={store.workspaces.activeId}
+                  onUpdateLumen={(lumen) => setStore((s) => ({ ...s, lumen }))}
+                  onSaveItem={(item) =>
+                    setStore((s) => ({
+                      ...s,
+                      workspaces: { ...s.workspaces, items: [item, ...s.workspaces.items] },
+                    }))
+                  }
+                  onOpenItem={(id) => setFeaturePage({ type: 'item', id, back: featurePage })}
+                  onLogReceipt={(item) => setFeaturePage({ type: 'money', receiptId: item.id })}
+                  onNotice={flashNotice}
+                />
+              )}
+              {featurePage.type === 'widgets_store' && (
+                <WidgetStoreScreen
+                  appearance={store.appearance}
+                  palette={palette}
+                  widgets={store.widgets}
+                  pageCount={pageCount}
+                  onInstall={installOwlWidget}
+                  onRemove={removeWidget}
+                  onNotice={flashNotice}
+                />
+              )}
+              {featurePage.type === 'files' && (
+                <FilesScreen
+                  appearance={store.appearance}
+                  palette={palette}
+                  items={store.workspaces.items}
+                  lumen={store.lumen}
+                  gym={store.gym}
+                  onOpenItem={(id) => setFeaturePage({ type: 'item', id, back: featurePage })}
+                  onOpenLumen={() => setFeaturePage({ type: 'lumen' })}
+                  onExportBackup={() => {
+                    exportBackupJson(store);
+                    flashNotice('Exported SHAMBO backup JSON.');
+                  }}
+                  onExportGymCsv={() => {
+                    exportWorkoutsCsv(store.gym.workouts, allExercises(store.gym), store.gym.unit);
+                    flashNotice('Exported GymMane CSV.');
+                  }}
+                />
+              )}
             </>
           ) : panel === LauncherPanel.HOME ? (
             <>
-              <div className="flex items-center justify-end gap-2">
-                {editingHome && (
-                  <TerminalButton palette={palette} onClick={() => setPickerOpen(true)}>
-                    <Plus size={14} />
-                    Add widget
-                  </TerminalButton>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setEditingHome((v) => !v)}
-                  className="cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-semibold hover:bg-white/10"
-                  style={{ color: editingHome ? palette.primary : palette.secondary }}
-                >
-                  {editingHome ? 'Done editing' : 'Edit Home'}
-                </button>
+              {/* Minimal Face & Widget Store bar (workspace numbers 1–5 live once in Waybar) */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const faces = [HomeFace.GRID, HomeFace.TERMINAL, HomeFace.BAUHAUS, HomeFace.MANGA];
+                      const next = faces[(faces.indexOf(homeFace) + 1) % faces.length];
+                      setStore((s) => ({ ...s, appearance: { ...s.appearance, homeFace: next } }));
+                    }}
+                    className="cursor-pointer border px-2.5 py-1 font-mono text-[11px] font-semibold oma-hover"
+                    style={{ borderColor: palette.line, color: palette.secondary }}
+                  >
+                    Face: {HOME_FACE_META[homeFace].label}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {homeFace === HomeFace.GRID && editingHome && (
+                    <TerminalButton palette={palette} onClick={() => setPickerOpen(true)}>
+                      <Plus size={14} />
+                      Add widget
+                    </TerminalButton>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setFeaturePage({ type: 'widgets_store' })}
+                    className="cursor-pointer px-2 py-1 font-mono text-xs font-semibold oma-hover"
+                    style={{ color: palette.primary }}
+                  >
+                    .owl Store
+                  </button>
+                  {homeFace === HomeFace.GRID && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingHome((v) => !v)}
+                      className="cursor-pointer px-2 py-1 font-mono text-xs font-semibold oma-hover"
+                      style={{ color: editingHome ? palette.primary : palette.secondary }}
+                    >
+                      {editingHome ? 'Done' : 'Edit'}
+                    </button>
+                  )}
+                </div>
               </div>
-              {store.appearance.order
-                .filter(
-                  (sec) =>
-                    !store.appearance.hidden.includes(sec) ||
-                    (editingHome && (sec === HomeSection.WIDGETS || sec === HomeSection.FOLDERS))
-                )
-                .map((sec) => renderHomeSection(sec))}
+
+              {homeFace === HomeFace.SEARCH ? (
+                <InstantSearchHome
+                  appearance={store.appearance}
+                  palette={palette}
+                  apps={DEFAULT_APPS}
+                  workspaces={store.workspaces}
+                  lumen={store.lumen}
+                  essays={store.essays}
+                  gym={store.gym}
+                  batteryText={readings.batteryText}
+                  onLaunchApp={launchApp}
+                  onCommand={(cmd) => runCommand(cmd, false)}
+                  onOpenItem={(id) => setFeaturePage({ type: 'item', id })}
+                  onNotice={flashNotice}
+                />
+              ) : homeFace === HomeFace.TERMINAL ? (
+                <TerminalFaceView
+                  appearance={store.appearance}
+                  palette={palette}
+                  gym={store.gym}
+                  lumen={store.lumen}
+                  workspaces={store.workspaces}
+                  batteryText={readings.batteryText}
+                  networkText={readings.networkText}
+                  onCommand={(cmd) => runCommand(cmd, false)}
+                />
+              ) : homeFace === HomeFace.BAUHAUS ? (
+                <BauhausFaceView
+                  appearance={store.appearance}
+                  palette={palette}
+                  gym={store.gym}
+                  lumen={store.lumen}
+                  workspaces={store.workspaces}
+                  batteryText={readings.batteryText}
+                  networkText={readings.networkText}
+                  onCommand={(cmd) => runCommand(cmd, false)}
+                />
+              ) : homeFace === HomeFace.MANGA ? (
+                <MangaFaceView
+                  appearance={store.appearance}
+                  palette={palette}
+                  gym={store.gym}
+                  lumen={store.lumen}
+                  workspaces={store.workspaces}
+                  batteryText={readings.batteryText}
+                  networkText={readings.networkText}
+                  onCommand={(cmd) => runCommand(cmd, false)}
+                />
+              ) : (
+                store.appearance.order
+                  .filter(
+                    (sec) =>
+                      !store.appearance.hidden.includes(sec) ||
+                      (editingHome && (sec === HomeSection.WIDGETS || sec === HomeSection.FOLDERS))
+                  )
+                  .map((sec) => renderHomeSection(sec))
+              )}
             </>
           ) : panel === LauncherPanel.APPS ? (
             <AppsPanel
@@ -1274,7 +2337,7 @@ export function App() {
                 type="button"
                 onClick={() => setPickerOpen(false)}
                 aria-label="Close"
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg hover:bg-white/10"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg oma-hover"
               >
                 <X size={16} />
               </button>
@@ -1285,8 +2348,14 @@ export function App() {
             <TerminalButton palette={palette} onClick={() => addHomeWidget('pet')}>
               Unlock Pet card
             </TerminalButton>
-            <TerminalButton palette={palette} onClick={() => addHomeWidget('zarchiver')}>
-              ZArchiver card
+            <TerminalButton
+              palette={palette}
+              onClick={() => {
+                setPickerOpen(false);
+                setFeaturePage({ type: 'widgets_store' });
+              }}
+            >
+              Browse .owl Widget Store
             </TerminalButton>
           </div>
         </div>
@@ -1320,7 +2389,7 @@ export function App() {
                 type="button"
                 onClick={() => setAppOptions(null)}
                 aria-label="Close"
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg hover:bg-white/10"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg oma-hover"
               >
                 <X size={16} />
               </button>
@@ -1371,6 +2440,50 @@ export function App() {
               <Pin size={14} />
               Pin to Home
             </TerminalButton>
+            <div className="flex flex-col gap-1.5 border-t pt-2.5 text-[11px]" style={{ borderColor: palette.line }}>
+              <div className="flex items-center justify-between gap-2">
+                <span style={{ color: palette.muted }}>Package</span>
+                <span className="truncate font-mono" style={{ color: palette.text }}>
+                  {appOptions.packageName}
+                </span>
+              </div>
+              {appOptions.command && (
+                <div className="flex items-center justify-between gap-2">
+                  <span style={{ color: palette.muted }}>Command</span>
+                  <span className="truncate font-mono" style={{ color: palette.primary }}>
+                    {appOptions.command}
+                  </span>
+                </div>
+              )}
+              <div className="flex gap-2 pt-1">
+                <TerminalButton
+                  palette={palette}
+                  variant="ghost"
+                  className="flex-1 justify-center"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(appOptions.packageName).catch(() => {});
+                    flashNotice(`Copied ${appOptions.packageName}`);
+                  }}
+                >
+                  <Copy size={13} />
+                  Copy package
+                </TerminalButton>
+                {appOptions.command && (
+                  <TerminalButton
+                    palette={palette}
+                    variant="ghost"
+                    className="flex-1 justify-center"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(appOptions.command ?? '').catch(() => {});
+                      flashNotice(`Copied command “${appOptions.command}”`);
+                    }}
+                  >
+                    <Copy size={13} />
+                    Copy cmd
+                  </TerminalButton>
+                )}
+              </div>
+            </div>
             {appOptions.shortcuts.length > 0 && (
               <div className="flex flex-col gap-1.5 border-t pt-2.5" style={{ borderColor: palette.line }}>
                 <span className="text-[11px] font-medium" style={{ color: palette.muted }}>
@@ -1417,6 +2530,118 @@ export function App() {
           }}
         />
       )}
+      {menuOpen && (
+        <OmarchyMenuModal
+          palette={palette}
+          currentFace={homeFace}
+          onClose={() => setMenuOpen(false)}
+          onCommand={(cmd) => runCommand(cmd, false)}
+          onOpenAppearance={() => setOverlay(LauncherOverlay.APPEARANCE)}
+          onOpenDeck={() => setOverlay(LauncherOverlay.DECK)}
+          onOpenOmaracle={() => setOmaracleOpen(true)}
+          onOpenWheel={() => setWheelOpen(true)}
+          onCycleFace={() => {
+            const faces = [HomeFace.GRID, HomeFace.TERMINAL, HomeFace.BAUHAUS, HomeFace.MANGA];
+            const next = faces[(faces.indexOf(homeFace) + 1) % faces.length];
+            setStore((s) => ({ ...s, appearance: { ...s.appearance, homeFace: next } }));
+            flashNotice(`Home face: ${HOME_FACE_META[next].label}.`);
+          }}
+          onNextTheme={() => {
+            const next = nextThemeProfile(store.appearance.palette);
+            setStore((s) => ({
+              ...s,
+              appearance: { ...s.appearance, palette: next, customPalette: null },
+            }));
+            flashNotice(`Theme: ${next.toLowerCase().replace(/_/g, ' ')}.`);
+          }}
+        />
+      )}
+
+      {wheelOpen && (
+        <RadialThumbWheel
+          palette={palette}
+          slots={store.radialSlots}
+          onClose={() => setWheelOpen(false)}
+          onSelect={(slot) => runCommand(slot.command, false)}
+        />
+      )}
+
+      {omaracleOpen && (
+        <OmaracleOrb
+          palette={palette}
+          batteryText={readings.batteryText}
+          networkText={readings.networkText}
+          gymWeeklyText={`${workoutsThisWeekCount(store.gym.workouts)}/${store.gym.weeklyGoal}`}
+          photoCount={store.lumen.photos.filter((p) => !p.hidden).length}
+          onClose={() => setOmaracleOpen(false)}
+          onRunCommand={(cmd) => runCommand(cmd, false)}
+          onQuickWater={() => {
+            const today = todayIsoDate();
+            setStore((s) => ({
+              ...s,
+              gym: {
+                ...s.gym,
+                waterCupsByDate: {
+                  ...s.gym.waterCupsByDate,
+                  [today]: (s.gym.waterCupsByDate[today] ?? 0) + 1,
+                },
+              },
+            }));
+            flashNotice('Logged +1 cup of water in GymMane.');
+          }}
+          onQuickFocus={(minutes) => {
+            setStore((s) => ({
+              ...s,
+              workspaces: { ...s.workspaces, timerEndsAt: Date.now() + minutes * 60_000 },
+            }));
+            flashNotice(`Started ${minutes}-minute focus sprint.`);
+          }}
+          onSearchPhotos={() => {
+            setFeaturePage({ type: 'lumen', tab: 'search' });
+          }}
+        />
+      )}
+
+      {/* Subtle Floating One-Thumb Radial Wheel Trigger (left thumb reach) */}
+      {!wheelOpen && !omaracleOpen && !overlay && (
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(10);
+            setWheelOpen(true);
+          }}
+          aria-label="Open radial quick wheel"
+          title="One-Thumb Radial Wheel (Alt+W)"
+          className="fixed bottom-4 left-4 z-40 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border shadow-lg transition-transform hover:scale-105"
+          style={{
+            borderColor: palette.line,
+            backgroundColor: `${palette.panel}E6`,
+            color: palette.secondary,
+          }}
+        >
+          <CircleDot size={18} />
+        </button>
+      )}
+
+      {/* Subtle Floating Omaracle Trigger Orb (right thumb reach) */}
+      {!omaracleOpen && !wheelOpen && !overlay && (
+        <button
+          type="button"
+          onClick={() => setOmaracleOpen(true)}
+          aria-label="Open Omaracle voice orb"
+          title="Omaracle Voice Orb (Alt+O)"
+          className="fixed bottom-4 right-4 z-40 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border-2 shadow-lg transition-transform hover:scale-105"
+          style={{
+            borderColor: palette.primary,
+            background: `radial-gradient(circle at 35% 30%, ${palette.primary}66, ${palette.panel} 75%)`,
+            color: palette.primary,
+          }}
+        >
+          <Mic size={18} />
+        </button>
+      )}
+
+      <OfflineIndicator palette={palette} />
     </div>
   );
 }

@@ -23,3 +23,12 @@ local.properties
 *.jks
 *.keystore
 keystore.properties
+
+# Node, Vite builds, and local environment secrets
+node_modules/
+dist/
+dev-dist/
+.env
+.env.local
+.env.*.local
+

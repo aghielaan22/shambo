@@ -1,10 +1,44 @@
-// Core TypeScript types ported from SHAMBO Android Kotlin models
+// Core TypeScript types for SHAMBO × Omalauncher + GymMane + Lumen
 
 export enum ThemeProfile {
+  // Classic SHAMBO palettes
   GREEN = 'GREEN',
   AMBER = 'AMBER',
   CYAN = 'CYAN',
   PURPLE = 'PURPLE',
+  // Omarchy / Omalauncher themes (dark)
+  TOKYO_NIGHT = 'TOKYO_NIGHT',
+  TOKYO_STORM = 'TOKYO_STORM',
+  CATPPUCCIN_MOCHA = 'CATPPUCCIN_MOCHA',
+  GRUVBOX = 'GRUVBOX',
+  NORD = 'NORD',
+  ROSE_PINE = 'ROSE_PINE',
+  KANAGAWA = 'KANAGAWA',
+  EVERFOREST = 'EVERFOREST',
+  DRACULA = 'DRACULA',
+  ONE_DARK = 'ONE_DARK',
+  SOLARIZED_DARK = 'SOLARIZED_DARK',
+  MATTE_BLACK = 'MATTE_BLACK',
+  OSAKA_JADE = 'OSAKA_JADE',
+  RISTRETTO = 'RISTRETTO',
+  ETHEREAL = 'ETHEREAL',
+  AYU_DARK = 'AYU_DARK',
+  MONOCHROME = 'MONOCHROME',
+  // Official Omarchy built-ins (themes.omarchy.org)
+  LUMON = 'LUMON',
+  MIASMA = 'MIASMA',
+  HACKERMAN = 'HACKERMAN',
+  RETRO_82 = 'RETRO_82',
+  VANTABLACK = 'VANTABLACK',
+  WHITE = 'WHITE',
+  LAST_HORIZON = 'LAST_HORIZON',
+  LUPINE = 'LUPINE',
+  SOLITUDE = 'SOLITUDE',
+  STARSHIP = 'STARSHIP',
+  // Omarchy light themes
+  CATPPUCCIN_LATTE = 'CATPPUCCIN_LATTE',
+  SOLARIZED_LIGHT = 'SOLARIZED_LIGHT',
+  FLEXOKI_LIGHT = 'FLEXOKI_LIGHT',
 }
 
 export interface TerminalPalette {
@@ -15,6 +49,15 @@ export interface TerminalPalette {
   text: string;
   muted: string;
   line: string;
+  isLight?: boolean;
+}
+
+export enum HomeFace {
+  GRID = 'GRID',
+  SEARCH = 'SEARCH',
+  TERMINAL = 'TERMINAL',
+  BAUHAUS = 'BAUHAUS',
+  MANGA = 'MANGA',
 }
 
 export enum LauncherPanel {
@@ -35,8 +78,17 @@ export enum BackdropStyle {
   PRISM = 'PRISM',
   AURORA = 'AURORA',
   GRID = 'GRID',
+  THEME_MATCH = 'THEME_MATCH',
+  ART = 'ART',
   SOLID = 'SOLID',
   IMAGE = 'IMAGE',
+}
+
+export enum IconTintMode {
+  ORIGINAL = 'ORIGINAL',
+  MONOCHROME = 'MONOCHROME',
+  GLASS = 'GLASS',
+  OUTLINE = 'OUTLINE',
 }
 
 export enum ClockStyle {
@@ -90,10 +142,15 @@ export enum AppIndexStyle {
 }
 
 export enum AppearancePreset {
-  PRISM = 'PRISM',
-  NOCTURNE = 'NOCTURNE',
-  EMBER = 'EMBER',
-  TERMINAL = 'TERMINAL',
+  QUIET_PAPER = 'QUIET_PAPER',
+  NIGHT_RICE = 'NIGHT_RICE',
+  GLASS_ATELIER = 'GLASS_ATELIER',
+  RISOGRAPH = 'RISOGRAPH',
+  BLUEPRINT = 'BLUEPRINT',
+  PHOSPHOR = 'PHOSPHOR',
+  STARRY_ATELIER = 'STARRY_ATELIER',
+  CROWN_STUDIO = 'CROWN_STUDIO',
+  LILY_POND = 'LILY_POND',
 }
 
 export interface GlassSettings {
@@ -148,6 +205,20 @@ export interface Appearance {
   showPackages: boolean;
   order: HomeSection[];
   hidden: HomeSection[];
+  homeFace?: HomeFace;
+  pageCount?: number;
+  customPalette?: TerminalPalette | null;
+  iconTint?: IconTintMode;
+  tiltParallax?: boolean;
+  artWallpaperId?: string;
+  artAutoRotate?: boolean;
+  eInkMode?: boolean;
+  grayscaleTone?: 'mono' | 'paper';
+  grayscaleSchedule?: {
+    enabled: boolean;
+    startHour: number;
+    endHour: number;
+  };
 }
 
 export enum GestureAction {
@@ -319,19 +390,347 @@ export interface LabelWidgetStyle {
   spinVinyl: boolean;
 }
 
+export interface CustomOwlWidgetSpec {
+  id: string;
+  name: string;
+  description: string;
+  author: string;
+  category: 'System' | 'Productivity' | 'Media' | 'Fitness' | 'Photos' | 'Utility';
+  kind:
+    | 'fetch'
+    | 'worldclock'
+    | 'notes'
+    | 'pomodoro'
+    | 'gym_ring'
+    | 'lumen_latest'
+    | 'quote'
+    | 'essay'
+    | 'compass'
+    | 'quiet_meter'
+    | 'breathe'
+    | 'habit_grid'
+    | 'calc_mini'
+    | 'countdown'
+    | 'water_log'
+    | 'year_progress'
+    | 'money_pulse'
+    | 'ascii_clock'
+    | 'mini_calendar'
+    | 'color_swatch'
+    | 'shortcut_deck'
+    | 'ambient_timer'
+    | 'sun_arc'
+    | 'custom_text';
+  customLines?: string[];
+  command?: string;
+}
+
 export type WidgetPlacement = 'Home' | 'Deck' | string; // string = workspaceId
 
 export type HomeWidget =
-  | { id: string; kind: 'label'; label: string; style?: LabelWidgetStyle }
-  | { id: string; kind: 'zarchiver'; label: string }
-  | { id: string; kind: 'pet'; label: string }
-  | { id: string; kind: 'reminder'; label: string; itemId: string; title: string; dueOn: string }
-  | { id: string; kind: 'countdown'; label: string; title: string; targetDate: string }
-  | { id: string; kind: 'stack'; label: string; workspaceId: string; cardIds: string[]; activeIndex: number };
+  | { id: string; kind: 'label'; label: string; style?: LabelWidgetStyle; page?: number }
+  | { id: string; kind: 'pet'; label: string; page?: number }
+  | { id: string; kind: 'reminder'; label: string; itemId: string; title: string; dueOn: string; page?: number }
+  | { id: string; kind: 'countdown'; label: string; title: string; targetDate: string; page?: number }
+  | { id: string; kind: 'stack'; label: string; workspaceId: string; cardIds: string[]; activeIndex: number; page?: number }
+  | { id: string; kind: 'owl'; label: string; owlSpec: CustomOwlWidgetSpec; page?: number };
 
 export interface WidgetLayoutState {
   widgets: HomeWidget[];
   placements: Record<string, WidgetPlacement>;
+}
+
+// ==========================================
+// GymMane (Offline-first Workout Tracker)
+// ==========================================
+
+export type MuscleGroup =
+  | 'chest'
+  | 'shoulders'
+  | 'biceps'
+  | 'forearms'
+  | 'abs'
+  | 'quads'
+  | 'adductors'
+  | 'upper_back'
+  | 'lats'
+  | 'lower_back'
+  | 'triceps'
+  | 'glutes'
+  | 'hamstrings'
+  | 'calves';
+
+export type Equipment =
+  | 'Barbell'
+  | 'Dumbbell'
+  | 'Cable'
+  | 'Machine'
+  | 'Bodyweight'
+  | 'Kettlebell'
+  | 'Band';
+
+export type Difficulty = 'Beginner' | 'Intermediate' | 'Advanced';
+
+export type SetType = 'WU' | 'W' | 'D' | 'F' | 'RP' | 'T';
+
+export interface Exercise {
+  id: string;
+  name: string;
+  primaryMuscles: MuscleGroup[];
+  secondaryMuscles: MuscleGroup[];
+  equipment: Equipment;
+  difficulty: Difficulty;
+  instructions: string;
+  unilateral?: boolean;
+  isCustom?: boolean;
+}
+
+export interface GymPlace {
+  id: string;
+  name: string;
+  equipment: Equipment[];
+}
+
+export interface GymSet {
+  id: string;
+  type: SetType;
+  weight: number;
+  reps: number;
+  rpe?: number;
+  completed: boolean;
+  eachSide?: boolean;
+}
+
+export interface GymWorkoutExercise {
+  id: string;
+  exerciseId: string;
+  notes: string;
+  supersetGroup?: number;
+  sets: GymSet[];
+}
+
+export interface GymWorkout {
+  id: string;
+  name: string;
+  startedAt: number;
+  endedAt: number;
+  date: string; // YYYY-MM-DD
+  placeId?: string;
+  exercises: GymWorkoutExercise[];
+  notes: string;
+}
+
+export interface GymRoutineExercise {
+  exerciseId: string;
+  targetSets: number;
+  targetReps: string;
+  restSec: number;
+  notes: string;
+  supersetGroup?: number;
+}
+
+export interface GymRoutine {
+  id: string;
+  name: string;
+  description: string;
+  exercises: GymRoutineExercise[];
+}
+
+export interface BodyMeasurement {
+  id: string;
+  date: string; // YYYY-MM-DD
+  weightKg: number;
+  bodyFatPct?: number;
+  chestCm?: number;
+  waistCm?: number;
+  armsCm?: number;
+  thighsCm?: number;
+}
+
+export interface GymJournalEntry {
+  date: string; // YYYY-MM-DD
+  mood: 'great' | 'good' | 'okay' | 'tired';
+  sleepHours: number;
+  steps: number;
+  note: string;
+}
+
+export interface NutritionEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  name: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+}
+
+export interface Supplement {
+  id: string;
+  name: string;
+  dose: string;
+  stock: number;
+  takenDates: string[]; // YYYY-MM-DD
+}
+
+export interface GymData {
+  unit: 'kg' | 'lb';
+  weeklyGoal: number;
+  activePlaceId: string;
+  places: GymPlace[];
+  customExercises: Exercise[];
+  routines: GymRoutine[];
+  workouts: GymWorkout[];
+  activeWorkout: GymWorkout | null;
+  measurements: BodyMeasurement[];
+  journal: GymJournalEntry[];
+  nutrition: NutritionEntry[];
+  waterCupsByDate: Record<string, number>;
+  calorieGoal: number;
+  proteinGoal: number;
+  carbsGoal: number;
+  fatGoal: number;
+  supplements: Supplement[];
+  restTimerSec: number;
+}
+
+// ==========================================
+// Lumen (Local-first Privacy Photo Gallery)
+// ==========================================
+
+export interface LumenFaceTag {
+  id: string;
+  person: string;
+  xPct: number; // 0-100
+  yPct: number; // 0-100
+}
+
+export interface LumenEditState {
+  brightness: number; // 50-150
+  contrast: number; // 50-150
+  saturation: number; // 0-200
+  warmth: number; // -50 to 50
+  vignette: number; // 0-100
+  rotation: number; // 0, 90, 180, 270
+  flipH: boolean;
+  flipV: boolean;
+  preset: 'original' | 'vivid' | 'mono' | 'film' | 'warm' | 'cool';
+  cropRatio: 'free' | '1:1' | '4:3' | '16:9';
+}
+
+export interface LumenPhotoMeta {
+  id: string;
+  title: string;
+  caption: string;
+  ocrText: string;
+  tags: string[];
+  albumIds: string[];
+  people: LumenFaceTag[];
+  favorite: boolean;
+  hidden: boolean;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  dominantTone: string; // e.g. "emerald", "amber", "cool", "dark", "bright"
+  createdAt: number;
+  date: string; // YYYY-MM-DD
+  mediaType: 'image' | 'cutout' | 'screenshot' | 'receipt';
+  edit?: LumenEditState;
+  thumbDataUrl?: string; // small compressed preview fallback
+}
+
+export interface LumenAlbum {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
+export interface LumenData {
+  photos: LumenPhotoMeta[];
+  albums: LumenAlbum[];
+  vaultPinHash: string | null; // SHA-256 hex hash — never plaintext
+  seeded: boolean;
+}
+
+// ==========================================
+// Notification Inbox & Smart Digest
+// ==========================================
+
+export type NotificationPriority = 'urgent' | 'normal' | 'digest';
+
+export interface NotificationItem {
+  id: string;
+  source: string;
+  title: string;
+  body: string;
+  priority: NotificationPriority;
+  createdAt: number;
+  read: boolean;
+  pinned?: boolean;
+  snoozedUntil?: number;
+  actionCommand?: string;
+}
+
+export interface RadialSlot {
+  id: string;
+  label: string;
+  command: string;
+  iconKey: string;
+}
+
+// ==========================================
+// Smart Automations & Mode Rules
+// ==========================================
+
+export interface AutomationRule {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  startHour: number; // 0-23
+  endHour: number; // 0-23
+  preset: AppearancePreset;
+  quietDigest: boolean;
+  focusMinutes?: number;
+  workspaceId?: string;
+}
+
+// ==========================================
+// Selective Cross-Device Sync (Omalauncher-style)
+// ==========================================
+
+export interface DeviceSyncFlags {
+  theme: boolean;
+  widgets: boolean;
+  workspaces: boolean;
+  gym: boolean;
+  lumenMeta: boolean;
+  automations: boolean;
+}
+
+export interface SyncedDevice {
+  id: string;
+  name: string;
+  platform: 'Android' | 'Omarchy Linux' | 'Web PWA';
+  lastSyncedAt: number;
+  connected: boolean;
+  flags: DeviceSyncFlags;
+}
+
+// ==========================================
+// ZaLauncher Essay Reader
+// ==========================================
+
+export interface EssayEntry {
+  id: string;
+  title: string;
+  source: string;
+  topic?: 'art' | 'music' | 'tech' | 'design';
+  excerpt: string;
+  body: string;
+  readMinutes: number;
+  savedAt: number;
+  favorite?: boolean;
 }
 
 export type FeaturePage =
@@ -339,6 +738,7 @@ export type FeaturePage =
   | { type: 'workspaces'; query: string; resume?: boolean }
   | { type: 'recipes'; query: string; run?: boolean }
   | { type: 'brief' }
+  | { type: 'inbox' }
   | { type: 'find'; query: string }
   | { type: 'guide'; parent?: string }
   | { type: 'money'; month?: string; receiptId?: string }
@@ -347,6 +747,10 @@ export type FeaturePage =
   | { type: 'split'; month?: string }
   | { type: 'calc' }
   | { type: 'pet' }
+  | { type: 'gym'; tab?: 'train' | 'bodymap' | 'exercises' | 'routines' | 'progress' | 'nutrition' }
+  | { type: 'lumen'; tab?: 'photos' | 'capture' | 'scan' | 'search' | 'people' | 'albums' | 'library' | 'vault'; photoId?: string }
+  | { type: 'widgets_store' }
+  | { type: 'files' }
   | { type: 'item'; id: string; back?: FeaturePage };
 
 export interface ConsoleEntry {

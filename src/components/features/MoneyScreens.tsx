@@ -456,7 +456,7 @@ export const MoneyScreen: React.FC<MoneyScreenProps> = ({
               type="button"
               onClick={() => setMonthKey(shiftMonth(monthKey, -1))}
               aria-label="Previous month"
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg hover:bg-white/10"
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg oma-hover"
             >
               <ChevronLeft size={15} />
             </button>
@@ -467,7 +467,7 @@ export const MoneyScreen: React.FC<MoneyScreenProps> = ({
               type="button"
               onClick={() => setMonthKey(shiftMonth(monthKey, 1))}
               aria-label="Next month"
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg hover:bg-white/10"
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg oma-hover"
             >
               <ChevronRight size={15} />
             </button>

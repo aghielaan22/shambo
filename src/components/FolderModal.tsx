@@ -119,7 +119,7 @@ export const FolderModal: React.FC<FolderModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg hover:bg-white/10"
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg oma-hover"
               style={{ color: palette.muted }}
             >
               <X size={16} />
@@ -190,7 +190,7 @@ export const FolderModal: React.FC<FolderModalProps> = ({
                           disabled={idx === 0}
                           onClick={() => moveEntry(activeFolder.id, entry.key, -1)}
                           aria-label="Move up"
-                          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded hover:bg-white/10 disabled:opacity-30"
+                          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded oma-hover disabled:opacity-30"
                         >
                           <ArrowUp size={13} />
                         </button>
@@ -199,7 +199,7 @@ export const FolderModal: React.FC<FolderModalProps> = ({
                           disabled={idx === activeFolder.entries.length - 1}
                           onClick={() => moveEntry(activeFolder.id, entry.key, 1)}
                           aria-label="Move down"
-                          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded hover:bg-white/10 disabled:opacity-30"
+                          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded oma-hover disabled:opacity-30"
                         >
                           <ArrowDown size={13} />
                         </button>

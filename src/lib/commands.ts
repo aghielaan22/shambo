@@ -1,4 +1,4 @@
-import { FeaturePage, LauncherApp, LauncherPanel, ThemeProfile } from '../types';
+import { FeaturePage, HomeFace, LauncherApp, LauncherPanel, ThemeProfile } from '../types';
 import { appMatches, resolveSavedComponent } from './appsCatalog';
 import { nextThemeProfile, THEME_ORDER, THEME_PROFILES } from './theme';
 
@@ -18,6 +18,15 @@ export const FEATURE_KEYWORDS = [
   'split',
   'calc',
   'pet',
+  'gym',
+  'workout',
+  'lumen',
+  'photos',
+  'widgets',
+  'store',
+  'files',
+  'inbox',
+  'notifications',
 ];
 
 const COMMAND_LIST: { keyword: string; usage: string; description: string }[] = [
@@ -29,8 +38,10 @@ const COMMAND_LIST: { keyword: string; usage: string; description: string }[] = 
   { keyword: 'open', usage: 'open <app>', description: 'Launch an app by name, package, or component' },
   { keyword: 'search', usage: 'search <app>', description: 'Search applications' },
   { keyword: 'battery', usage: 'battery', description: 'Show battery information' },
-  { keyword: 'theme', usage: 'theme <colour|next>', description: 'Change or cycle the theme' },
-  { keyword: 'appearance', usage: 'appearance', description: 'Customize how SHAMBO looks' },
+  { keyword: 'theme', usage: 'theme <name|next>', description: 'Switch Omarchy/SHAMBO theme' },
+  { keyword: 'face', usage: 'face <grid|search|terminal|bauhaus|manga>', description: 'Switch Home face layout' },
+  { keyword: 'page', usage: 'page <1-9>', description: 'Jump to Home grid page' },
+  { keyword: 'appearance', usage: 'appearance', description: 'Customize themes, faces & glass' },
   { keyword: 'deck', usage: 'deck', description: 'Open Control Deck' },
   { keyword: 'history', usage: 'history', description: 'Show previous commands' },
   { keyword: 'clear', usage: 'clear', description: 'Clear console' },
@@ -50,6 +61,11 @@ export type ParsedFeatureRequest =
   | { kind: 'split' }
   | { kind: 'calc' }
   | { kind: 'pet' }
+  | { kind: 'gym'; tab?: 'train' | 'bodymap' | 'exercises' | 'routines' | 'progress' | 'nutrition' }
+  | { kind: 'lumen'; tab?: 'photos' | 'capture' | 'scan' | 'search' | 'people' | 'albums' | 'library' | 'vault' }
+  | { kind: 'widgets_store' }
+  | { kind: 'files' }
+  | { kind: 'inbox' }
   | { kind: 'invalid'; usage: string };
 
 export function parseCommand(input: string): { keyword: string; argument: string } {
@@ -112,6 +128,31 @@ export function parseFeatureRequest(keyword: string, argument: string): ParsedFe
       return argument ? { kind: 'find', query: argument } : { kind: 'invalid', usage: 'find <term>' };
     case 'pet':
       return !argument ? { kind: 'pet' } : { kind: 'invalid', usage: 'pet' };
+    case 'gym':
+    case 'workout': {
+      const lower = argument.toLowerCase();
+      if (!lower) return { kind: 'gym' };
+      const validTabs = ['train', 'bodymap', 'exercises', 'routines', 'progress', 'nutrition'] as const;
+      const found = validTabs.find((t) => t === lower);
+      return found ? { kind: 'gym', tab: found } : { kind: 'invalid', usage: 'gym [train|bodymap|exercises|routines|progress|nutrition]' };
+    }
+    case 'lumen':
+    case 'photos':
+    case 'gallery': {
+      const lower = argument.toLowerCase();
+      if (!lower) return { kind: 'lumen' };
+      const validTabs = ['photos', 'capture', 'scan', 'search', 'people', 'albums', 'library', 'vault'] as const;
+      const found = validTabs.find((t) => t === lower);
+      return found ? { kind: 'lumen', tab: found } : { kind: 'invalid', usage: 'lumen [photos|capture|scan|search|people|albums|library|vault]' };
+    }
+    case 'widgets':
+    case 'store':
+      return !argument ? { kind: 'widgets_store' } : { kind: 'invalid', usage: 'widgets' };
+    case 'files':
+      return !argument ? { kind: 'files' } : { kind: 'invalid', usage: 'files' };
+    case 'inbox':
+    case 'notifications':
+      return !argument ? { kind: 'inbox' } : { kind: 'invalid', usage: 'inbox' };
     default:
       return null;
   }
@@ -123,6 +164,8 @@ export type TerminalCommandResult =
   | { type: 'search'; query: string }
   | { type: 'launch'; app: LauncherApp }
   | { type: 'theme'; profile: ThemeProfile }
+  | { type: 'face'; face: HomeFace }
+  | { type: 'page'; page: number }
   | { type: 'appearance' }
   | { type: 'deck' }
   | { type: 'feature'; request: Exclude<ParsedFeatureRequest, { kind: 'invalid' }> }
@@ -150,7 +193,7 @@ export function canRunCommand(input: string): boolean {
   if (feature) return feature.kind !== 'invalid';
   const cmd = COMMAND_LIST.find((c) => c.keyword === keyword);
   if (!cmd) return false;
-  if (keyword === 'open' || keyword === 'search') return argument.length > 0;
+  if (keyword === 'open' || keyword === 'search' || keyword === 'face' || keyword === 'page') return argument.length > 0;
   if (keyword === 'theme') return true;
   return argument.length === 0;
 }
@@ -174,15 +217,18 @@ export function executeCommand(
 
   switch (keyword) {
     case 'help': {
-      const base = COMMAND_LIST.map((c) => `${c.usage.padEnd(20)} ${c.description}`).join('\n');
+      const base = COMMAND_LIST.map((c) => `${c.usage.padEnd(28)} ${c.description}`).join('\n');
       return {
         type: 'message',
         text:
           `AVAILABLE COMMANDS\n\n${base}\n\n` +
-          `big brother [scan|library|find <term>]\nworkspace [name]     resume [name]\n` +
-          `recipe [name]        run <recipe>\nfocus [minutes]      brief\n` +
-          `find <term>          guide\nmoney                tools\n` +
-          `split                calc\nsettings             pet`,
+          `gym [train|bodymap|progress]   lumen [photos|search|vault]\n` +
+          `widgets                        files\n` +
+          `big brother [scan|library]     workspace [name]\n` +
+          `recipe [name]                  run <recipe>\n` +
+          `focus [minutes]                brief\n` +
+          `find <term>                    guide\n` +
+          `money | split | calc | tools   settings | pet`,
       };
     }
     case 'home':
@@ -194,7 +240,7 @@ export function executeCommand(
     case 'system':
       return { type: 'navigate', panel: LauncherPanel.SYSTEM };
     case 'open': {
-      if (!argument) return { type: 'message', text: 'USAGE: OPEN <APPLICATION NAME>', isError: true };
+      if (!argument) return { type: 'message', text: 'USAGE: open <application>', isError: true };
       const matches = findApps(argument, apps);
       if (matches.length === 0) {
         return { type: 'message', text: `APPLICATION NOT FOUND: ${argument}`, isError: true };
@@ -213,32 +259,58 @@ export function executeCommand(
       };
     }
     case 'search':
-      if (!argument) return { type: 'message', text: 'USAGE: SEARCH <APPLICATION NAME>', isError: true };
+      if (!argument) return { type: 'message', text: 'USAGE: search <application>', isError: true };
       return { type: 'search', query: argument };
     case 'battery':
       return { type: 'battery' };
+    case 'face': {
+      const lower = argument.toLowerCase();
+      const map: Record<string, HomeFace> = {
+        grid: HomeFace.GRID,
+        search: HomeFace.SEARCH,
+        terminal: HomeFace.TERMINAL,
+        bauhaus: HomeFace.BAUHAUS,
+        manga: HomeFace.MANGA,
+      };
+      const face = map[lower];
+      if (!face) return { type: 'message', text: 'USAGE: face <grid|search|terminal|bauhaus|manga>', isError: true };
+      return { type: 'face', face };
+    }
+    case 'page': {
+      const n = /^\d+$/.test(argument) ? parseInt(argument, 10) : 0;
+      if (n < 1 || n > 9) return { type: 'message', text: 'USAGE: page <1-9>', isError: true };
+      return { type: 'page', page: n - 1 };
+    }
     case 'theme': {
       if (!argument || argument.toLowerCase() === 'next') {
         return { type: 'theme', profile: nextThemeProfile(currentTheme) };
       }
       const lower = argument.toLowerCase();
       if (lower === 'phosphor') return { type: 'theme', profile: ThemeProfile.GREEN };
+      if (lower === 'mocha') return { type: 'theme', profile: ThemeProfile.CATPPUCCIN_MOCHA };
+      if (lower === 'tokyonight') return { type: 'theme', profile: ThemeProfile.TOKYO_NIGHT };
       const found = THEME_ORDER.find(
         (p) =>
           THEME_PROFILES[p].keyword.toLowerCase() === lower ||
-          THEME_PROFILES[p].title.toLowerCase() === lower
+          THEME_PROFILES[p].title.toLowerCase().includes(lower)
       );
-      if (!found) return { type: 'message', text: `UNKNOWN THEME: ${argument}`, isError: true };
+      if (!found) {
+        return {
+          type: 'message',
+          text: `UNKNOWN THEME: ${argument}\nTry: ${THEME_ORDER.slice(0, 10).map((p) => THEME_PROFILES[p].keyword).join(', ')}`,
+          isError: true,
+        };
+      }
       return { type: 'theme', profile: found };
     }
     case 'appearance':
-      return argument ? { type: 'message', text: 'USAGE: APPEARANCE', isError: true } : { type: 'appearance' };
+      return argument ? { type: 'message', text: 'USAGE: appearance', isError: true } : { type: 'appearance' };
     case 'deck':
-      return argument ? { type: 'message', text: 'USAGE: DECK', isError: true } : { type: 'deck' };
+      return argument ? { type: 'message', text: 'USAGE: deck', isError: true } : { type: 'deck' };
     case 'history':
       return {
         type: 'message',
-        text: history.length === 0 ? 'NO COMMAND HISTORY' : history.slice(-10).map((h) => `> ${h}`).join('\n'),
+        text: history.length === 0 ? 'NO COMMAND HISTORY' : history.slice(-12).map((h) => `> ${h}`).join('\n'),
       };
     case 'clear':
       return { type: 'clear' };
@@ -253,7 +325,7 @@ export function commandSuggestions(input: string, apps: LauncherApp[]): string[]
   const { keyword, argument } = parseCommand(trimmed);
   if (!/\s/.test(trimmed)) {
     const all = [...COMMAND_LIST.map((c) => c.keyword), ...FEATURE_KEYWORDS];
-    return all.filter((k) => k.startsWith(keyword)).slice(0, 8);
+    return Array.from(new Set(all.filter((k) => k.startsWith(keyword)))).slice(0, 8);
   }
   if (keyword === 'big' && 'brother'.startsWith(argument.toLowerCase())) {
     return ['big brother'];
@@ -263,9 +335,25 @@ export function commandSuggestions(input: string, apps: LauncherApp[]): string[]
       .filter((s) => s.startsWith(argument.toLowerCase()))
       .map((s) => `big brother ${s}`);
   }
+  if (keyword === 'gym' || keyword === 'workout') {
+    return ['train', 'bodymap', 'exercises', 'routines', 'progress', 'nutrition']
+      .filter((s) => s.startsWith(argument.toLowerCase()))
+      .map((s) => `gym ${s}`);
+  }
+  if (keyword === 'lumen' || keyword === 'photos') {
+    return ['photos', 'capture', 'scan', 'search', 'people', 'albums', 'library', 'vault']
+      .filter((s) => s.startsWith(argument.toLowerCase()))
+      .map((s) => `lumen ${s}`);
+  }
+  if (keyword === 'face') {
+    return ['grid', 'terminal', 'bauhaus', 'manga']
+      .filter((s) => s.startsWith(argument.toLowerCase()))
+      .map((s) => `face ${s}`);
+  }
   if (keyword === 'theme') {
     return [...THEME_ORDER.map((p) => THEME_PROFILES[p].keyword), 'next']
       .filter((s) => s.startsWith(argument.toLowerCase()))
+      .slice(0, 8)
       .map((s) => `theme ${s}`);
   }
   if (keyword === 'open' || keyword === 'search') {
@@ -320,7 +408,9 @@ export function paletteSearch(query: string, appsCatalog: LauncherApp[]): Palett
   if (!input) {
     return {
       apps: [],
-      commands: ['apps', 'big brother', 'money', 'workspace', 'pet', 'deck', 'appearance', 'help'].map(commandAction),
+      commands: ['gym', 'lumen', 'widgets', 'files', 'big brother', 'money', 'workspace', 'appearance', 'help'].map(
+        commandAction
+      ),
       submit: null,
       searchesApps: false,
     };
@@ -389,5 +479,15 @@ export function featurePageFromRequest(req: Exclude<ParsedFeatureRequest, { kind
       return { type: 'calc' };
     case 'pet':
       return { type: 'pet' };
+    case 'gym':
+      return { type: 'gym', tab: req.tab };
+    case 'lumen':
+      return { type: 'lumen', tab: req.tab };
+    case 'widgets_store':
+      return { type: 'widgets_store' };
+    case 'files':
+      return { type: 'files' };
+    case 'inbox':
+      return { type: 'inbox' };
   }
 }

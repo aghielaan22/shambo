@@ -119,7 +119,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close palette"
-            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-white/10"
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg oma-hover"
             style={{ color: palette.muted }}
           >
             <X size={16} />
@@ -193,7 +193,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                       e.stopPropagation();
                       onPinAction(item.label, pinCmd);
                     }}
-                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-white/10"
+                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg oma-hover"
                     style={{ color: palette.muted }}
                   >
                     <Pin size={14} />

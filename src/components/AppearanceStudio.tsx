@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Eye, EyeOff, RotateCcw, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Download, Eye, EyeOff, RotateCcw, Undo2, Upload, X } from 'lucide-react';
 import {
   Appearance,
   AppearancePreset,
@@ -8,16 +8,26 @@ import {
   ClockPosition,
   ClockStyle,
   DockStyle,
+  HomeFace,
   HomeSection,
+  IconTintMode,
   TerminalPalette,
   ThemeProfile,
   TimeFormat,
   Typeface,
 } from '../types';
+import { ART_WALLPAPERS, artWallpaperForTime, findArtWallpaper } from '../lib/artWallpapers';
+import { compressWallpaperDataUrl } from '../lib/mediaDb';
+import { downloadMatchedWallpaperPng } from './BackdropCanvas';
+import { AppIcon } from './AppIcon';
 import {
   DEFAULT_APPEARANCE,
+  exportOmarchyColorsToml,
   glassCss,
+  HOME_FACE_META,
   HOME_SECTION_LABELS,
+  parseOmarchyColorsToml,
+  PRESET_ORDER,
   presetSettings,
   THEME_ORDER,
   THEME_PROFILES,
@@ -105,6 +115,16 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
 }) => {
   const [tab, setTab] = useState<StudioTab>('look');
   const [hexDraft, setHexDraft] = useState(appearance.accent);
+  const [tomlOpen, setTomlOpen] = useState(false);
+  const [tomlDraft, setTomlDraft] = useState(() => exportOmarchyColorsToml(palette, appearance.palette.toLowerCase()));
+  const [tomlError, setTomlError] = useState<string | null>(null);
+  const [prevAppearance, setPrevAppearance] = useState<Appearance | null>(null);
+  const [matchArtPalette, setMatchArtPalette] = useState(true);
+
+  const applyWithUndo = (next: Appearance) => {
+    setPrevAppearance(appearance);
+    onChange(next);
+  };
 
   const moveSection = (section: HomeSection, offset: number) => {
     const idx = appearance.order.indexOf(section);
@@ -124,15 +144,14 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
     onChange({ ...appearance, hidden });
   };
 
-  const handleImageUpload = (file: File | undefined) => {
+  const handleImageUpload = async (file: File | undefined) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onChange({ ...appearance, backdrop: BackdropStyle.IMAGE, backdropImage: reader.result });
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressWallpaperDataUrl(file, 1600);
+      onChange({ ...appearance, backdrop: BackdropStyle.IMAGE, backdropImage: compressed });
+    } catch {
+      // Ignore invalid image files gracefully
+    }
   };
 
   return (
@@ -146,12 +165,26 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
           Appearance
         </h1>
         <div className="flex items-center gap-2">
+          {prevAppearance && (
+            <TerminalButton
+              palette={palette}
+              variant="ghost"
+              onClick={() => {
+                onChange(prevAppearance);
+                setHexDraft(prevAppearance.accent);
+                setPrevAppearance(null);
+              }}
+            >
+              <Undo2 size={14} />
+              Undo
+            </TerminalButton>
+          )}
           <TerminalButton
             palette={palette}
             variant="ghost"
             onClick={() => {
               setHexDraft('');
-              onChange({ ...DEFAULT_APPEARANCE });
+              applyWithUndo({ ...DEFAULT_APPEARANCE });
             }}
           >
             <RotateCcw size={14} />
@@ -200,51 +233,327 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
 
       {tab === 'look' && (
         <div className="grid gap-4 md:grid-cols-2">
-          <TerminalCard title="Presets" appearance={appearance} palette={palette}>
-            <SegmentedOption
-              value={'' as AppearancePreset}
-              options={[
-                { id: AppearancePreset.PRISM, label: 'Prism' },
-                { id: AppearancePreset.NOCTURNE, label: 'Nocturne' },
-                { id: AppearancePreset.EMBER, label: 'Ember' },
-                { id: AppearancePreset.TERMINAL, label: 'Terminal' },
-              ]}
-              onSelect={(p) => {
-                const next = presetSettings(p);
-                setHexDraft(next.accent);
-                onChange(next);
-              }}
-              palette={palette}
-            />
+          <TerminalCard title="Thoughtful setups" appearance={appearance} palette={palette} className="md:col-span-2">
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {PRESET_ORDER.filter((p) => !p.gallery).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    const next = presetSettings(preset.id);
+                    setHexDraft(next.accent);
+                    applyWithUndo(next);
+                  }}
+                  style={{
+                    borderColor: palette.line,
+                    backgroundColor: `${palette.background}88`,
+                    color: palette.text,
+                  }}
+                  className="flex cursor-pointer flex-col gap-2 border p-3.5 text-left transition-colors oma-hover hover:border-[var(--shambo-primary)]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold">{preset.label}</span>
+                    <span className="flex shrink-0 items-center gap-0.5">
+                      {preset.swatches.map((hex, idx) => (
+                        <span
+                          key={idx}
+                          className="h-3.5 w-2.5 border border-black/20"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </span>
+                  </div>
+                  <span className="text-[11px]" style={{ color: palette.muted }}>
+                    {preset.subtitle}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="pt-2">
+              <div className="mb-2 text-xs font-semibold" style={{ color: palette.text }}>
+                Gallery editions <span className="font-normal" style={{ color: palette.muted }}>· Impressionism &amp; Neo-Expressionism</span>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                {PRESET_ORDER.filter((p) => p.gallery).map((preset) => {
+                  const art = findArtWallpaper(preset.artWallpaperId);
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        const next = presetSettings(preset.id);
+                        setHexDraft(next.accent);
+                        applyWithUndo(next);
+                      }}
+                      style={{
+                        borderColor: appearance.backdrop === BackdropStyle.ART && appearance.artWallpaperId === art.id ? palette.primary : palette.line,
+                        backgroundColor: `${palette.background}88`,
+                        color: palette.text,
+                      }}
+                      className="group relative flex h-28 cursor-pointer flex-col justify-end overflow-hidden border text-left transition-colors hover:border-[var(--shambo-primary)]"
+                    >
+                      <img
+                        src={art.src}
+                        alt={art.title}
+                        referrerPolicy="no-referrer"
+                        className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        style={{ transform: `scale(${art.cropScale})` }}
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent" />
+                      <div className="relative z-10 flex flex-col gap-0.5 p-3 text-white">
+                        <span className="text-xs font-semibold leading-tight">{preset.label}</span>
+                        <span className="text-[11px] text-white/80">{preset.subtitle}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <label className="flex cursor-pointer items-center gap-2.5 pt-1 text-xs">
+              <input
+                type="checkbox"
+                checked={appearance.tiltParallax ?? true}
+                onChange={(e) => onChange({ ...appearance, tiltParallax: e.target.checked })}
+              />
+              <span style={{ color: palette.text }}>
+                Subtle tilt parallax <span style={{ color: palette.muted }}>· frames stay still, inner content breathes</span>
+              </span>
+            </label>
           </TerminalCard>
 
-          <TerminalCard title="Color palette" appearance={appearance} palette={palette}>
-            <div className="grid grid-cols-2 gap-2">
-              {THEME_ORDER.map((id) => {
-                const meta = THEME_PROFILES[id];
-                const active = appearance.palette === id;
+          <TerminalCard title="Omalauncher Home Face" appearance={appearance} palette={palette} className="md:col-span-2">
+            <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
+              {([HomeFace.GRID, HomeFace.SEARCH, HomeFace.TERMINAL, HomeFace.BAUHAUS, HomeFace.MANGA] as HomeFace[]).map((face) => {
+                const active = (appearance.homeFace ?? HomeFace.GRID) === face;
+                const meta = HOME_FACE_META[face];
                 return (
                   <button
-                    key={id}
+                    key={face}
                     type="button"
-                    onClick={() => onChange({ ...appearance, palette: id })}
+                    onClick={() => onChange({ ...appearance, homeFace: face })}
                     style={{
-                      borderColor: active ? meta.palette.primary : palette.line,
-                      backgroundColor: active ? `${meta.palette.primary}18` : `${palette.background}66`,
-                      color: palette.text,
+                      borderColor: active ? palette.primary : palette.line,
+                      backgroundColor: active ? `${palette.primary}1F` : `${palette.background}66`,
+                      color: active ? palette.primary : palette.text,
                     }}
-                    className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border px-3 text-xs font-medium"
+                    className="flex cursor-pointer flex-col gap-0.5 border p-3 text-left transition-colors"
                   >
-                    <span
-                      className="h-4 w-4 shrink-0 rounded-full border border-white/20"
-                      style={{ backgroundColor: meta.palette.primary }}
-                    />
-                    <span className="truncate">{meta.keyword.charAt(0).toUpperCase() + meta.keyword.slice(1)}</span>
+                    <span className="font-mono text-xs font-bold">{meta.label}</span>
+                    <span className="text-[11px]" style={{ color: palette.muted }}>
+                      {meta.description}
+                    </span>
                   </button>
                 );
               })}
             </div>
-            <div className="flex items-center gap-2 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+              <span style={{ color: palette.muted }}>Home grid pages (Grid face)</span>
+              <div className="flex gap-1">
+                {[1, 2, 3, 4, 5].map((n) => {
+                  const active = (appearance.pageCount ?? 3) === n;
+                  return (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => onChange({ ...appearance, pageCount: n })}
+                      style={{
+                        borderColor: active ? palette.primary : palette.line,
+                        backgroundColor: active ? `${palette.primary}22` : 'transparent',
+                        color: active ? palette.primary : palette.text,
+                      }}
+                      className="h-8 w-8 cursor-pointer border font-mono text-xs font-bold tabular-nums"
+                    >
+                      {n}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </TerminalCard>
+
+          <TerminalCard title="E-Ink & scheduled grayscale" appearance={appearance} palette={palette} className="md:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="inline-flex cursor-pointer items-center gap-2.5 text-xs">
+                <input
+                  type="checkbox"
+                  checked={Boolean(appearance.eInkMode)}
+                  onChange={(e) => onChange({ ...appearance, eInkMode: e.target.checked })}
+                />
+                <span style={{ color: palette.text }}>
+                  Enable E-Ink mode now <span style={{ color: palette.muted }}>· strips color saturation to calm eye strain</span>
+                </span>
+              </label>
+
+              <SegmentedOption
+                value={appearance.grayscaleTone ?? 'mono'}
+                options={[
+                  { id: 'mono', label: 'Crisp mono' },
+                  { id: 'paper', label: 'Warm e-paper' },
+                ]}
+                onSelect={(grayscaleTone) => onChange({ ...appearance, grayscaleTone })}
+                palette={palette}
+              />
+            </div>
+
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-xs"
+              style={{ borderColor: palette.line }}
+            >
+              <label className="inline-flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={Boolean(appearance.grayscaleSchedule?.enabled)}
+                  onChange={(e) =>
+                    onChange({
+                      ...appearance,
+                      grayscaleSchedule: {
+                        enabled: e.target.checked,
+                        startHour: appearance.grayscaleSchedule?.startHour ?? 22,
+                        endHour: appearance.grayscaleSchedule?.endHour ?? 7,
+                      },
+                    })
+                  }
+                />
+                <span style={{ color: palette.text }}>Scheduled bedtime grayscale</span>
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2 tabular-nums" style={{ color: palette.muted }}>
+                <label className="inline-flex items-center gap-1.5">
+                  From
+                  <select
+                    value={appearance.grayscaleSchedule?.startHour ?? 22}
+                    onChange={(e) =>
+                      onChange({
+                        ...appearance,
+                        grayscaleSchedule: {
+                          enabled: appearance.grayscaleSchedule?.enabled ?? true,
+                          startHour: Number(e.target.value),
+                          endHour: appearance.grayscaleSchedule?.endHour ?? 7,
+                        },
+                      })
+                    }
+                    className="border px-2 py-1 font-mono text-xs"
+                    style={{ borderColor: palette.line, backgroundColor: palette.background, color: palette.text }}
+                  >
+                    {Array.from({ length: 24 }).map((_, h) => (
+                      <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  to
+                  <select
+                    value={appearance.grayscaleSchedule?.endHour ?? 7}
+                    onChange={(e) =>
+                      onChange({
+                        ...appearance,
+                        grayscaleSchedule: {
+                          enabled: appearance.grayscaleSchedule?.enabled ?? true,
+                          startHour: appearance.grayscaleSchedule?.startHour ?? 22,
+                          endHour: Number(e.target.value),
+                        },
+                      })
+                    }
+                    className="border px-2 py-1 font-mono text-xs"
+                    style={{ borderColor: palette.line, backgroundColor: palette.background, color: palette.text }}
+                  >
+                    {Array.from({ length: 24 }).map((_, h) => (
+                      <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+          </TerminalCard>
+
+          <TerminalCard
+            title={`Omarchy Themes (${THEME_ORDER.length})`}
+            appearance={appearance}
+            palette={palette}
+            className="md:col-span-2"
+            action={
+              <TerminalButton palette={palette} onClick={() => {
+                setTomlDraft(exportOmarchyColorsToml(palette, appearance.palette.toLowerCase()));
+                setTomlOpen((v) => !v);
+              }}>
+                {tomlOpen ? 'Close TOML' : 'Import colors.toml'}
+              </TerminalButton>
+            }
+          >
+            {tomlOpen && (
+              <div className="flex flex-col gap-2 border-b pb-3" style={{ borderColor: palette.line }}>
+                <div className="text-xs" style={{ color: palette.muted }}>
+                  Paste any <span className="font-mono">colors.toml</span> from <span className="font-mono">themes.omarchy.org</span> to live-theme the entire launcher.
+                </div>
+                <textarea
+                  rows={7}
+                  value={tomlDraft}
+                  onChange={(e) => setTomlDraft(e.target.value)}
+                  className="w-full border p-2.5 font-mono text-xs"
+                  style={{ borderColor: palette.line, backgroundColor: palette.background, color: palette.text }}
+                />
+                {tomlError && <div className="text-xs" style={{ color: '#F7768E' }}>{tomlError}</div>}
+                <div className="flex flex-wrap justify-between gap-2">
+                  {appearance.customPalette ? (
+                    <TerminalButton palette={palette} onClick={() => onChange({ ...appearance, customPalette: null })}>
+                      Revert to preset
+                    </TerminalButton>
+                  ) : <span />}
+                  <TerminalButton
+                    palette={palette}
+                    variant="primary"
+                    onClick={() => {
+                      const res = parseOmarchyColorsToml(tomlDraft);
+                      if (!res.palette) {
+                        setTomlError(res.error ?? 'Could not parse colors.toml');
+                        return;
+                      }
+                      setTomlError(null);
+                      onChange({ ...appearance, customPalette: res.palette, accent: '' });
+                      setHexDraft('');
+                      setTomlOpen(false);
+                    }}
+                  >
+                    Apply TOML theme
+                  </TerminalButton>
+                </div>
+              </div>
+            )}
+            {(['Omarchy Dark', 'Omarchy Light', 'SHAMBO Classic'] as const).map((group) => (
+              <div key={group} className="flex flex-col gap-2">
+                <div className="font-mono text-[10px] uppercase tracking-widest" style={{ color: palette.muted }}>
+                  {group}
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {THEME_ORDER.filter((id) => THEME_PROFILES[id].group === group).map((id) => {
+                    const meta = THEME_PROFILES[id];
+                    const active = !appearance.customPalette && appearance.palette === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => onChange({ ...appearance, palette: id, customPalette: null })}
+                        style={{
+                          borderColor: active ? meta.palette.primary : palette.line,
+                          backgroundColor: active ? `${meta.palette.primary}1C` : meta.palette.background,
+                          color: meta.palette.text,
+                        }}
+                        className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 border px-2.5 text-xs font-medium transition-colors"
+                      >
+                        <span className="truncate font-mono text-[11px]">{meta.title.toLowerCase()}</span>
+                        <span className="flex shrink-0 items-center gap-0.5">
+                          <span className="h-3 w-2" style={{ backgroundColor: meta.palette.primary }} />
+                          <span className="h-3 w-2" style={{ backgroundColor: meta.palette.secondary }} />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            <div className="flex items-center gap-2 pt-2">
               <TerminalInput
                 palette={palette}
                 value={hexDraft}
@@ -254,7 +563,7 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
                   if (valid) onChange({ ...appearance, accent: valid });
                   else if (!e.target.value.trim()) onChange({ ...appearance, accent: '' });
                 }}
-                placeholder="Custom hex accent (e.g. #7CE8FF)"
+                placeholder="Custom hex accent override (e.g. #7CE8FF)"
               />
               {appearance.accent && (
                 <TerminalButton
@@ -271,19 +580,170 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
             </div>
           </TerminalCard>
 
-          <TerminalCard title="Backdrop" appearance={appearance} palette={palette} className="md:col-span-2">
+          <TerminalCard title="Adaptive icon tinting" appearance={appearance} palette={palette} className="md:col-span-2">
             <SegmentedOption
-              value={appearance.backdrop}
+              value={appearance.iconTint ?? IconTintMode.ORIGINAL}
               options={[
-                { id: BackdropStyle.PRISM, label: 'Prism' },
-                { id: BackdropStyle.AURORA, label: 'Aurora' },
-                { id: BackdropStyle.GRID, label: 'Terminal grid' },
-                { id: BackdropStyle.SOLID, label: 'Solid' },
-                { id: BackdropStyle.IMAGE, label: 'My image' },
+                { id: IconTintMode.ORIGINAL, label: 'Original colors' },
+                { id: IconTintMode.MONOCHROME, label: 'Monochrome accent' },
+                { id: IconTintMode.GLASS, label: 'Glass tile' },
+                { id: IconTintMode.OUTLINE, label: 'Wire outline' },
               ]}
-              onSelect={(b) => onChange({ ...appearance, backdrop: b })}
+              onSelect={(iconTint) => onChange({ ...appearance, iconTint })}
               palette={palette}
             />
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {[
+                { key: 'dumbbell', accent: '#a3be8c' },
+                { key: 'image', accent: '#bb9af7' },
+                { key: 'camera', accent: '#aafa82' },
+                { key: 'wallet', accent: '#ffb84d' },
+                { key: 'layers', accent: '#39dfff' },
+                { key: 'terminal', accent: '#7dcfff' },
+              ].map((it) => (
+                <AppIcon
+                  key={it.key}
+                  iconKey={it.key}
+                  accent={it.accent}
+                  size={18}
+                  tintMode={appearance.iconTint ?? IconTintMode.ORIGINAL}
+                  palette={palette}
+                />
+              ))}
+            </div>
+          </TerminalCard>
+
+          <TerminalCard title="Wallpaper & Backdrop" appearance={appearance} palette={palette} className="md:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <SegmentedOption
+                value={appearance.backdrop}
+                options={[
+                  { id: BackdropStyle.ART, label: 'Gallery art' },
+                  { id: BackdropStyle.THEME_MATCH, label: 'Matched rice' },
+                  { id: BackdropStyle.PRISM, label: 'Prism' },
+                  { id: BackdropStyle.AURORA, label: 'Aurora' },
+                  { id: BackdropStyle.GRID, label: 'Terminal grid' },
+                  { id: BackdropStyle.SOLID, label: 'Solid' },
+                  { id: BackdropStyle.IMAGE, label: 'My image' },
+                ]}
+                onSelect={(b) => {
+                  if (b === BackdropStyle.ART) {
+                    const art = findArtWallpaper(appearance.artWallpaperId);
+                    applyWithUndo({
+                      ...appearance,
+                      backdrop: BackdropStyle.ART,
+                      artWallpaperId: art.id,
+                      backdropDim: art.defaultDim,
+                      ...(matchArtPalette ? { palette: art.palette, customPalette: null, accent: '' } : {}),
+                    });
+                  } else {
+                    applyWithUndo({ ...appearance, backdrop: b });
+                  }
+                }}
+                palette={palette}
+              />
+              <TerminalButton
+                palette={palette}
+                onClick={() => downloadMatchedWallpaperPng(palette, appearance.customPalette ? 'custom' : appearance.palette)}
+              >
+                <Download size={13} />
+                Export rice PNG
+              </TerminalButton>
+            </div>
+
+            <div className="flex flex-col gap-2.5 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold" style={{ color: palette.text }}>
+                  Art collection <span className="font-normal" style={{ color: palette.muted }}>· {ART_WALLPAPERS.length} plates · Van Gogh, Basquiat, Monet &amp; Whistler inspired</span>
+                </span>
+                <div className="flex flex-wrap items-center gap-3 text-[11px]" style={{ color: palette.muted }}>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={matchArtPalette}
+                      onChange={(e) => setMatchArtPalette(e.target.checked)}
+                    />
+                    Match palette
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(appearance.artAutoRotate)}
+                      onChange={(e) => {
+                        const enabled = e.target.checked;
+                        if (enabled) {
+                          const art = artWallpaperForTime();
+                          applyWithUndo({
+                            ...appearance,
+                            artAutoRotate: true,
+                            backdrop: BackdropStyle.ART,
+                            artWallpaperId: art.id,
+                            backdropDim: art.defaultDim,
+                            ...(matchArtPalette ? { palette: art.palette, customPalette: null, accent: '' } : {}),
+                          });
+                        } else {
+                          onChange({ ...appearance, artAutoRotate: false });
+                        }
+                      }}
+                    />
+                    Rotate by time of day
+                  </label>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {ART_WALLPAPERS.map((art) => {
+                  const active = appearance.backdrop === BackdropStyle.ART && appearance.artWallpaperId === art.id;
+                  return (
+                    <button
+                      key={art.id}
+                      type="button"
+                      onClick={() => {
+                        applyWithUndo({
+                          ...appearance,
+                          artAutoRotate: false,
+                          backdrop: BackdropStyle.ART,
+                          artWallpaperId: art.id,
+                          backdropDim: art.defaultDim,
+                          ...(matchArtPalette ? { palette: art.palette, customPalette: null, accent: '' } : {}),
+                        });
+                      }}
+                      style={{
+                        borderColor: active ? palette.primary : palette.line,
+                        backgroundColor: `${palette.background}80`,
+                      }}
+                      className="group flex cursor-pointer flex-col overflow-hidden border text-left transition-colors hover:border-[var(--shambo-primary)]"
+                    >
+                      <div className="relative aspect-[16/10] w-full overflow-hidden">
+                        <img
+                          src={art.src}
+                          alt={art.title}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          style={{ transform: `scale(${art.cropScale})` }}
+                        />
+                        {active && (
+                          <span
+                            className="absolute right-1.5 top-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full shadow"
+                            style={{ backgroundColor: palette.primary, color: palette.background }}
+                          >
+                            <Check size={12} />
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-col gap-0.5 p-2">
+                        <span className="truncate text-xs font-semibold" style={{ color: palette.text }}>
+                          {art.title}
+                        </span>
+                        <span className="truncate text-[10px] capitalize" style={{ color: palette.muted }}>
+                          {art.slot} · {art.inspiredBy.replace(' inspired', '')}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {appearance.backdrop === BackdropStyle.IMAGE && (
               <label
                 style={{ borderColor: palette.line, color: palette.secondary }}
@@ -589,7 +1049,7 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
                         disabled={idx === 0}
                         onClick={() => moveSection(sec, -1)}
                         aria-label={`Move ${HOME_SECTION_LABELS[sec]} up`}
-                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded hover:bg-white/10 disabled:opacity-30"
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded oma-hover disabled:opacity-30"
                       >
                         <ArrowUp size={13} />
                       </button>
@@ -598,7 +1058,7 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
                         disabled={idx === appearance.order.length - 1}
                         onClick={() => moveSection(sec, 1)}
                         aria-label={`Move ${HOME_SECTION_LABELS[sec]} down`}
-                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded hover:bg-white/10 disabled:opacity-30"
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded oma-hover disabled:opacity-30"
                       >
                         <ArrowDown size={13} />
                       </button>
@@ -606,7 +1066,7 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
                         type="button"
                         onClick={() => toggleHidden(sec)}
                         aria-label={`${isHidden ? 'Show' : 'Hide'} ${HOME_SECTION_LABELS[sec]}`}
-                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded hover:bg-white/10"
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded oma-hover"
                         style={{ color: isHidden ? palette.muted : palette.primary }}
                       >
                         {isHidden ? <EyeOff size={13} /> : <Eye size={13} />}

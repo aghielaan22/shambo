@@ -206,9 +206,7 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                       {w.label}
                     </div>
                     <div className="mt-1 text-xs" style={{ color: palette.muted }}>
-                      {w.kind === 'zarchiver'
-                        ? 'Archive and bundle utility ready in Settings → Backup.'
-                        : w.kind === 'pet'
+                      {w.kind === 'pet'
                         ? 'Open Unlock Pet to interact with your companion.'
                         : 'Pinned card'}
                     </div>

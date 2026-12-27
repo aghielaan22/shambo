@@ -19,25 +19,48 @@ export const FeaturesPanel: React.FC<FeaturesPanelProps> = ({
 }) => {
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <TerminalCard title="Capture and money" appearance={appearance} palette={palette}>
+      <TerminalCard title="Body & Big Brother × Lumen" appearance={appearance} palette={palette}>
         <div className="flex flex-wrap gap-2">
+          <TerminalButton palette={palette} variant="primary" onClick={() => onCommand('gym')}>
+            GymMane
+          </TerminalButton>
+          <TerminalButton palette={palette} onClick={() => onCommand('gym bodymap')}>
+            Body Map
+          </TerminalButton>
+          <TerminalButton palette={palette} onClick={() => onCommand('gym nutrition')}>
+            Nutrition & water
+          </TerminalButton>
+          <TerminalButton palette={palette} variant="primary" onClick={() => onCommand('lumen')}>
+            Big Brother × Lumen
+          </TerminalButton>
           <TerminalButton palette={palette} onClick={() => onCommand('big brother')}>
-            Big Brother
+            Capture & Handoff
+          </TerminalButton>
+          <TerminalButton palette={palette} onClick={() => onCommand('big brother scan')}>
+            Scan QR
+          </TerminalButton>
+          <TerminalButton palette={palette} onClick={() => onCommand('lumen search')}>
+            Smart search
+          </TerminalButton>
+          <TerminalButton palette={palette} onClick={() => onCommand('lumen vault')}>
+            Hidden Vault
+          </TerminalButton>
+        </div>
+      </TerminalCard>
+
+      <TerminalCard title="Money & tools" appearance={appearance} palette={palette}>
+        <div className="flex flex-wrap gap-2">
+          <TerminalButton palette={palette} onClick={() => onCommand('money')}>
+            Money
           </TerminalButton>
           <TerminalButton palette={palette} onClick={() => onCommand('split')}>
             Split bill
           </TerminalButton>
-          <TerminalButton palette={palette} onClick={() => onCommand('money')}>
-            Money
-          </TerminalButton>
           <TerminalButton palette={palette} onClick={() => onCommand('calc')}>
             Calculator
           </TerminalButton>
-          <TerminalButton palette={palette} onClick={() => onCommand('big brother scan')}>
-            Scan QR or barcode
-          </TerminalButton>
-          <TerminalButton palette={palette} onClick={() => onCommand('big brother library')}>
-            Capture library
+          <TerminalButton palette={palette} onClick={() => onCommand('files')}>
+            Files
           </TerminalButton>
         </div>
       </TerminalCard>
@@ -62,19 +85,31 @@ export const FeaturesPanel: React.FC<FeaturesPanelProps> = ({
         </div>
       </TerminalCard>
 
-      <TerminalCard title="Launcher" appearance={appearance} palette={palette} className="md:col-span-2">
+      <TerminalCard title="Omarchy & Omaracle" appearance={appearance} palette={palette}>
         <div className="flex flex-wrap gap-2">
+          <TerminalButton palette={palette} variant="primary" onClick={() => onCommand('omaracle')}>
+            Omaracle Voice Orb
+          </TerminalButton>
+          <TerminalButton palette={palette} onClick={() => onCommand('inbox')}>
+            Notification Inbox
+          </TerminalButton>
+          <TerminalButton palette={palette} onClick={() => onCommand('wheel')}>
+            Radial Thumb Wheel
+          </TerminalButton>
+          <TerminalButton palette={palette} onClick={() => onCommand('widgets')}>
+            .owl Widget Store
+          </TerminalButton>
           <TerminalButton palette={palette} onClick={() => onCommand('deck')}>
             Control Deck
           </TerminalButton>
           <TerminalButton palette={palette} onClick={onEditHome}>
-            Edit Home and widgets
+            Edit Home
           </TerminalButton>
           <TerminalButton palette={palette} onClick={() => onCommand('appearance')}>
-            Customize appearance
+            Omarchy Themes
           </TerminalButton>
           <TerminalButton palette={palette} onClick={() => onCommand('settings')}>
-            Launcher settings
+            Settings
           </TerminalButton>
           <TerminalButton palette={palette} onClick={() => onCommand('guide')}>
             Guide
