@@ -39,8 +39,14 @@ import {
   SavedItem,
   WidgetPlacement,
 } from './types';
-import { triggerHaptic } from './lib/androidBridge';
-import { DEFAULT_APPS } from './lib/appsCatalog';
+import {
+  getNativeInstalledApps,
+  hasNativeMicPermission,
+  launchNativeApp,
+  requestNativeMicPermission,
+  triggerHaptic,
+} from './lib/androidBridge';
+import { DEFAULT_APPS, EXTERNAL_PREVIEW_APPS } from './lib/appsCatalog';
 import {
   ART_WALLPAPERS,
   artWallpaperForTime,
@@ -178,6 +184,8 @@ export function App() {
   const [wheelOpen, setWheelOpen] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const lastAutoRuleRef = useRef<string | null>(null);
+  const [phoneApps, setPhoneApps] = useState<LauncherApp[]>(() => EXTERNAL_PREVIEW_APPS);
+  const [usingNativeApps, setUsingNativeApps] = useState(false);
 
   // Firebase Cloud Sync state
   const [authReady, setAuthReady] = useState(false);
@@ -222,6 +230,37 @@ export function App() {
       setNotice((curr) => (curr === msg ? null : curr));
     }, 3200);
   }, []);
+
+  const refreshPhoneApps = useCallback((silent = false) => {
+    const scanned = getNativeInstalledApps();
+    if (scanned && scanned.length > 0) {
+      const accents = ['#7AA2F7', '#BB9AF7', '#7DCFFF', '#9ECE6A', '#E0AF68', '#F7768E', '#2AC3DE'];
+      const mapped: LauncherApp[] = scanned.map((a, idx) => ({
+        label: a.label,
+        packageName: a.packageName,
+        component: a.component,
+        category: 'Phone App',
+        iconKey: 'smartphone',
+        accent: accents[idx % accents.length],
+        description: a.packageName,
+        shortcuts: [],
+      }));
+      setPhoneApps(mapped);
+      setUsingNativeApps(true);
+      if (!silent) flashNotice(`Scanned ${mapped.length} installed phone apps.`);
+      return;
+    }
+    setPhoneApps(EXTERNAL_PREVIEW_APPS);
+    setUsingNativeApps(false);
+    if (!silent) flashNotice('Showing preview external apps (install APK for full phone app scan).');
+  }, [flashNotice]);
+
+  useEffect(() => {
+    refreshPhoneApps(true);
+    const onFocus = () => refreshPhoneApps(true);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refreshPhoneApps]);
 
   // Clamp activeHomePage when pageCount shrinks
   useEffect(() => {
@@ -968,20 +1007,30 @@ export function App() {
 
   const launchApp = useCallback(
     (app: LauncherApp) => {
-      if (app.command) runCommand(app.command, false);
-      else flashNotice(`Opened ${app.label}.`);
+      if (app.command) {
+        runCommand(app.command, false);
+        return;
+      }
+      if (app.packageName && launchNativeApp(app.packageName)) return;
+      flashNotice(`Opened ${app.label}.`);
     },
     [flashNotice, runCommand]
   );
 
   const startVoicePrompt = () => {
+    const micGranted = hasNativeMicPermission();
+    if (micGranted === false) {
+      requestNativeMicPermission();
+      flashNotice('Allow microphone access in the Android popup, then tap Mic again.');
+      return;
+    }
     const win = window as unknown as {
-      SpeechRecognition?: new () => { lang: string; onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onerror: () => void; onend: () => void; start: () => void };
-      webkitSpeechRecognition?: new () => { lang: string; onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onerror: () => void; onend: () => void; start: () => void };
+      SpeechRecognition?: new () => { lang: string; onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onerror: (ev?: { error?: string }) => void; onend: () => void; start: () => void };
+      webkitSpeechRecognition?: new () => { lang: string; onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onerror: (ev?: { error?: string }) => void; onend: () => void; start: () => void };
     };
     const SR = win.SpeechRecognition ?? win.webkitSpeechRecognition;
     if (!SR) {
-      flashNotice('Voice dictation is not supported in this browser.');
+      flashNotice('Voice dictation unavailable in this WebView — tap to type.');
       return;
     }
     try {
@@ -995,15 +1044,25 @@ export function App() {
           flashNotice(`Heard: “${transcript}”`);
         }
       };
-      recog.onerror = () => {
+      recog.onerror = (ev) => {
         setListeningVoice(false);
-        flashNotice('Could not capture voice input.');
+        const code = ev?.error ?? '';
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          requestNativeMicPermission();
+          flashNotice('Mic blocked — allow Microphone in Settings → Apps → SHAMBO → Permissions.');
+        } else if (code === 'no-speech') {
+          flashNotice('No speech detected — tap Mic and speak clearly.');
+        } else if (code === 'network') {
+          flashNotice('Speech recognition needs internet access.');
+        } else {
+          flashNotice(`Could not capture voice${code ? ` (${code})` : ''}.`);
+        }
       };
       recog.onend = () => setListeningVoice(false);
       recog.start();
     } catch {
       setListeningVoice(false);
-      flashNotice('Voice input unavailable.');
+      flashNotice('Microphone unavailable — check Android Mic permission.');
     }
   };
 
@@ -1105,14 +1164,14 @@ export function App() {
     });
   };
 
-  const installOwlWidget = (spec: CustomOwlWidgetSpec, page: number) => {
+  const installOwlWidget = (spec: CustomOwlWidgetSpec, target: 'Home' | 'Deck' = 'Home', page = activeHomePage) => {
     const id = `w-owl-${spec.id}-${Date.now()}`;
     const widget: HomeWidget = { id, kind: 'owl', label: spec.name, owlSpec: spec, page };
     setStore((s) => ({
       ...s,
       widgets: {
         widgets: [...s.widgets.widgets, widget],
-        placements: { ...s.widgets.placements, [id]: 'Home' },
+        placements: { ...s.widgets.placements, [id]: target },
       },
     }));
   };
@@ -1226,7 +1285,7 @@ export function App() {
 
   const dockEl = (
     <div
-      className={`mx-auto flex w-full flex-col gap-2 ${
+      className={`mx-auto flex w-full min-w-0 flex-col gap-2 ${
         store.appearance.dock === DockStyle.FULL
           ? 'max-w-none'
           : store.appearance.dock === DockStyle.COMPACT
@@ -1234,27 +1293,6 @@ export function App() {
           : 'max-w-4xl'
       }`}
     >
-      {panel === LauncherPanel.HOME && !editingHome && favorites.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {favorites.map((app) => (
-            <button
-              key={app.component}
-              type="button"
-              onClick={() => launchApp(app)}
-              style={{
-                borderColor: palette.line,
-                backgroundColor: `${palette.panel}E6`,
-                color: palette.text,
-                borderRadius: `${Math.round(store.appearance.glass.corners * 16)}px`,
-              }}
-              className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 border px-2.5 text-xs font-medium backdrop-blur-md transition-colors hover:border-[var(--shambo-primary)]"
-            >
-              <AppIcon iconKey={app.iconKey} accent={app.accent} size={13} className="!h-5 !w-5 !rounded-sm" />
-              <span className="whitespace-nowrap font-mono text-[11px]">{app.label}</span>
-            </button>
-          ))}
-        </div>
-      )}
 
       <form
         onSubmit={submitPrompt}
@@ -1331,13 +1369,19 @@ export function App() {
 
   if (overlay === LauncherOverlay.DECK) {
     return (
-      <div className="relative min-h-screen">
+      <div className="relative min-h-dvh w-full max-w-full overflow-x-hidden">
         <BackdropCanvas appearance={store.appearance} palette={palette} />
         <ControlDeck
           appearance={store.appearance}
           palette={palette}
           workspaces={store.workspaces}
           widgets={store.widgets}
+          gym={store.gym}
+          lumen={store.lumen}
+          money={store.money}
+          essays={store.essays}
+          unlocksToday={store.petState.unlocksToday}
+          unlockGoal={store.petSettings.dailyUnlockGoal}
           batteryText={readings.batteryText}
           networkText={readings.networkText}
           onClose={() => setOverlay(null)}
@@ -1346,6 +1390,7 @@ export function App() {
             setStore((s) => ({ ...s, workspaces: { ...s.workspaces, activeId: id } }))
           }
           onMoveWidget={(wid, target) => moveWidgetPlacement(wid, target)}
+          onRemoveWidget={(wid) => removeWidget(wid)}
         />
       </div>
     );
@@ -1522,46 +1567,31 @@ export function App() {
 
       case HomeSection.WIDGETS: {
         if (homeWidgets.length === 0 && !editingHome) return null;
-        const safeIdx = homeWidgets.length > 0 ? stackIdx % homeWidgets.length : 0;
-        const showStack = !editingHome && homeWidgets.length > 1;
-        const visible = showStack ? [homeWidgets[safeIdx]] : homeWidgets;
         return (
           <TerminalCard
             key={section}
-            title={showStack ? `Widgets · ${safeIdx + 1}/${homeWidgets.length}` : 'Widgets'}
+            title={`Widgets · ${homeWidgets.length}`}
             appearance={store.appearance}
             palette={palette}
             action={
-              showStack ? (
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setStackIdx((i) => (i - 1 + homeWidgets.length) % homeWidgets.length)}
-                    aria-label="Previous widget card"
-                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md oma-hover"
-                  >
-                    <ChevronLeft size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStackIdx((i) => (i + 1) % homeWidgets.length)}
-                    aria-label="Next widget card"
-                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md oma-hover"
-                  >
-                    <ChevronRight size={15} />
-                  </button>
-                </div>
-              ) : undefined
+              <button
+                type="button"
+                onClick={() => setFeaturePage({ type: 'widgets_store' })}
+                className="cursor-pointer font-mono text-[11px] font-semibold oma-hover"
+                style={{ color: palette.primary }}
+              >
+                + Add
+              </button>
             }
           >
-            {visible.length === 0 ? (
+            {homeWidgets.length === 0 ? (
               <div className="text-xs" style={{ color: palette.muted }}>
-                No widgets on this page. Tap Add widget to add LAbel, Unlock Pet, or browse the .owl Store.
+                No widgets on this page yet. Tap <strong>+ Add</strong> to place Outlook, Gemini, Maps, or .owl widgets on Home or Control Deck.
               </div>
             ) : (
-              <div className="flex flex-col gap-3">
-                {visible.map((w) => (
-                  <div key={w.id} className="flex flex-col gap-2">
+              <div className="grid gap-3 md:grid-cols-2">
+                {homeWidgets.map((w) => (
+                  <div key={w.id} className="flex min-w-0 flex-col gap-2">
                     {w.kind === 'owl' ? (
                       <OwlWidgetCard
                         spec={w.owlSpec}
@@ -1723,27 +1753,17 @@ export function App() {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col">
+    <div className="relative flex min-h-dvh w-full max-w-full flex-col overflow-x-hidden">
       <BackdropCanvas appearance={store.appearance} palette={palette} />
 
-      {/* Authentic Omarchy Waybar */}
+      {/* Minimal Omarchy Waybar: Menu | Clock (desktop) | Cloud · Bell · Deck · Mic · Theme */}
       <OmarchyWaybar
         palette={palette}
-        activePage={activeHomePage}
-        pageCount={pageCount}
-        activePanel={panel}
         activeTheme={store.appearance.palette}
         isCustomPalette={Boolean(store.appearance.customPalette)}
-        batteryText={readings.batteryText}
-        networkText={readings.networkText}
         showBrand={store.appearance.showBrand}
         unreadCount={store.notifications.filter((n) => !n.read && !(n.snoozedUntil && n.snoozedUntil > Date.now())).length}
         cloudConnected={Boolean(cloudUser)}
-        onSelectPage={(idx) => {
-          setFeaturePage(null);
-          setPanel(LauncherPanel.HOME);
-          setActiveHomePage(idx);
-        }}
         onOpenMenu={() => setMenuOpen(true)}
         onOpenAppearance={() => setOverlay(LauncherOverlay.APPEARANCE)}
         onOpenDeck={() => setOverlay(LauncherOverlay.DECK)}
@@ -1758,7 +1778,7 @@ export function App() {
         }}
       />
 
-      <div className="relative z-10 mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 px-4 py-3 pb-10 sm:px-6">
+      <div className="relative z-10 mx-auto flex w-full max-w-4xl min-w-0 flex-1 flex-col gap-3.5 px-3 py-3 pb-10 sm:px-6">
         {/* Sleek single-row panel switcher (brand, workspaces 1–5, Deck, and Appearance live in Waybar above) */}
         {!featurePage && (
           <nav
@@ -1796,8 +1816,7 @@ export function App() {
           </nav>
         )}
 
-        {/* Top Dock */}
-        {!featurePage && store.appearance.dockOnTop && dockEl}
+        {/* Search bar moved directly above Home clock (no duplicate dock row) */}
 
         {/* Notice banner */}
         {notice && (
@@ -1839,13 +1858,6 @@ export function App() {
               triggerHaptic(8);
               if (dx < 0 && activeHomePage < pageCount - 1) setActiveHomePage((p) => p + 1);
               else if (dx > 0 && activeHomePage > 0) setActiveHomePage((p) => p - 1);
-            } else if (dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.6 && window.scrollY < 8) {
-              const action = store.gestures.swipeDownHeader;
-              if (action === GestureAction.DECK) setOverlay(LauncherOverlay.DECK);
-              else if (action === GestureAction.SEARCH) setOverlay(LauncherOverlay.PALETTE);
-              else if (action === GestureAction.NOTIFICATIONS) setFeaturePage({ type: 'inbox' });
-              else if (action === GestureAction.CONSOLE) setOverlay(LauncherOverlay.CONSOLE);
-              else if (action === GestureAction.APPS) setPanel(LauncherPanel.APPS);
             }
           }}
         >
@@ -2129,7 +2141,8 @@ export function App() {
                   palette={palette}
                   widgets={store.widgets}
                   pageCount={pageCount}
-                  onInstall={installOwlWidget}
+                  onInstall={(spec, target, page) => installOwlWidget(spec, target, page)}
+                  onMoveWidget={(wid, target) => moveWidgetPlacement(wid, target)}
                   onRemove={removeWidget}
                   onNotice={flashNotice}
                 />
@@ -2156,28 +2169,52 @@ export function App() {
             </>
           ) : panel === LauncherPanel.HOME ? (
             <>
-              {/* Minimal Face & Widget Store bar (workspace numbers 1–5 live once in Waybar) */}
+              {/* Clean Search Bar placed directly at top, above the clock */}
+              {homeFace !== HomeFace.SEARCH && dockEl}
+
+              {/* Home Page Numbers (1–5) + Face & Widgets toolbar */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1" role="tablist" aria-label="Home pages">
+                  {Array.from({ length: pageCount }).map((_, idx) => {
+                    const active = activeHomePage === idx;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setActiveHomePage(idx)}
+                        className="h-7 w-7 cursor-pointer border font-mono text-xs tabular-nums transition-colors oma-hover"
+                        style={{
+                          borderColor: active ? palette.primary : palette.line,
+                          backgroundColor: active ? palette.primary : 'transparent',
+                          color: active ? palette.background : palette.muted,
+                          fontWeight: active ? 700 : 500,
+                        }}
+                      >
+                        {idx + 1}
+                      </button>
+                    );
+                  })}
                   <button
                     type="button"
                     onClick={() => {
-                      const faces = [HomeFace.GRID, HomeFace.TERMINAL, HomeFace.BAUHAUS, HomeFace.MANGA];
+                      const faces = [HomeFace.GRID, HomeFace.SEARCH, HomeFace.TERMINAL, HomeFace.BAUHAUS, HomeFace.MANGA];
                       const next = faces[(faces.indexOf(homeFace) + 1) % faces.length];
                       setStore((s) => ({ ...s, appearance: { ...s.appearance, homeFace: next } }));
                     }}
-                    className="cursor-pointer border px-2.5 py-1 font-mono text-[11px] font-semibold oma-hover"
+                    className="ml-1 cursor-pointer border px-2 py-1 font-mono text-[11px] font-semibold oma-hover"
                     style={{ borderColor: palette.line, color: palette.secondary }}
                   >
-                    Face: {HOME_FACE_META[homeFace].label}
+                    {HOME_FACE_META[homeFace].label}
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   {homeFace === HomeFace.GRID && editingHome && (
                     <TerminalButton palette={palette} onClick={() => setPickerOpen(true)}>
                       <Plus size={14} />
-                      Add widget
+                      Add
                     </TerminalButton>
                   )}
                   <button
@@ -2186,7 +2223,7 @@ export function App() {
                     className="cursor-pointer px-2 py-1 font-mono text-xs font-semibold oma-hover"
                     style={{ color: palette.primary }}
                   >
-                    .owl Store
+                    Widgets
                   </button>
                   {homeFace === HomeFace.GRID && (
                     <button
@@ -2263,13 +2300,18 @@ export function App() {
             <AppsPanel
               appearance={store.appearance}
               palette={palette}
-              apps={DEFAULT_APPS}
+              apps={phoneApps}
               query={appQuery}
               onQueryChange={setAppQuery}
-              onRefresh={() => flashNotice('App index refreshed.')}
+              onRefresh={() => refreshPhoneApps(false)}
               onLaunch={launchApp}
               onAppOptions={(app) => setAppOptions(app)}
               onOpenFolders={() => setFolderModal({})}
+              notice={
+                usingNativeApps
+                  ? `Showing ${phoneApps.length} installed phone apps.`
+                  : 'Preview mode — install APK to scan all phone apps. SHAMBO tools live in Features.'
+              }
             />
           ) : panel === LauncherPanel.FEATURES ? (
             <FeaturesPanel
@@ -2286,9 +2328,6 @@ export function App() {
             <SystemPanel appearance={store.appearance} palette={palette} readings={readings} />
           )}
         </main>
-
-        {/* Bottom Dock */}
-        {!featurePage && !store.appearance.dockOnTop && dockEl}
       </div>
 
       {/* Overlays & Dialogs */}

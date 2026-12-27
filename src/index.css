@@ -17,14 +17,20 @@
 
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
 body,
 #root {
+  width: 100%;
+  max-width: 100vw;
   min-height: 100%;
+  min-height: 100dvh;
   margin: 0;
   padding: 0;
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
 }
 
 body {
@@ -33,11 +39,12 @@ body {
   font-family: var(--shambo-font-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 html {
   transition: filter 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  scroll-behavior: smooth;
 }
 
 html.shambo-eink-mono {
@@ -62,6 +69,11 @@ select:focus-visible {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Safe area top helper for notched / punch-hole phones */
+.shambo-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -137,7 +149,7 @@ select:focus-visible {
   animation: shambo-float-up 950ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Custom sleek range slider for Appearance & Widget studios */
+/* Smooth GPU-friendly slider */
 input[type='range'].shambo-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -177,8 +189,8 @@ input[type='range'].shambo-slider::-moz-range-thumb {
 
 /* Thin themed scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;

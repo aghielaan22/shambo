@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Battery,
   Bell,
   CircleDot,
   Cloud,
@@ -16,7 +15,6 @@ import {
   Settings,
   SlidersHorizontal,
   Terminal,
-  Wifi,
   X,
 } from 'lucide-react';
 import { HomeFace, LauncherPanel, TerminalPalette, ThemeProfile } from '../types';
@@ -30,17 +28,11 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 interface OmarchyWaybarProps {
   palette: TerminalPalette;
-  activePage: number;
-  pageCount: number;
-  activePanel: LauncherPanel;
   activeTheme: ThemeProfile;
   isCustomPalette: boolean;
-  batteryText: string;
-  networkText: string;
   showBrand: boolean;
   unreadCount?: number;
   cloudConnected?: boolean;
-  onSelectPage: (idx: number) => void;
   onOpenMenu: () => void;
   onOpenAppearance: () => void;
   onOpenDeck: () => void;
@@ -51,17 +43,11 @@ interface OmarchyWaybarProps {
 
 export const OmarchyWaybar: React.FC<OmarchyWaybarProps> = ({
   palette,
-  activePage,
-  pageCount,
-  activePanel,
   activeTheme,
   isCustomPalette,
-  batteryText,
-  networkText,
   showBrand,
   unreadCount = 0,
   cloudConnected = false,
-  onSelectPage,
   onOpenMenu,
   onOpenAppearance,
   onOpenDeck,
@@ -83,123 +69,90 @@ export const OmarchyWaybar: React.FC<OmarchyWaybarProps> = ({
     : (THEME_PROFILES[activeTheme]?.keyword ?? 'tokyo');
 
   return (
-    <div
-      className="sticky top-0 z-30 flex min-h-[34px] w-full items-center justify-between gap-2 border-b px-3 font-mono text-[11px] backdrop-blur-md sm:px-4"
+    <header
+      className="shambo-safe-top sticky top-0 z-30 flex min-h-[40px] w-full max-w-full items-center justify-between gap-2 overflow-hidden border-b px-3 font-mono text-[11px] backdrop-blur-md sm:px-4"
       style={{
         borderColor: palette.line,
         backgroundColor: `${palette.background}E6`,
         color: palette.text,
       }}
     >
-      {/* Left: Omarchy Menu trigger + Hyprland-style workspaces */}
-      <div className="flex min-w-0 items-center gap-1.5">
-        <button
-          type="button"
-          onClick={onOpenMenu}
-          title="Omarchy Menu (Alt+Space)"
-          className="inline-flex cursor-pointer items-center gap-1.5 border px-2 py-0.5 font-bold tracking-wider transition-colors oma-hover hover:border-[var(--shambo-primary)]"
-          style={{ borderColor: palette.line, color: palette.primary }}
-        >
-          <span className="inline-block h-2 w-2" style={{ backgroundColor: palette.primary }} />
-          {showBrand && <span>OMARCHY</span>}
-        </button>
+      {/* Left: Omarchy Menu trigger only (page numbers live inside Home) */}
+      <button
+        type="button"
+        onClick={onOpenMenu}
+        title="Omarchy Menu (Alt+Space)"
+        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 border px-2 py-1 font-bold tracking-wider transition-colors oma-hover hover:border-[var(--shambo-primary)]"
+        style={{ borderColor: palette.line, color: palette.primary }}
+      >
+        <span className="inline-block h-2 w-2" style={{ backgroundColor: palette.primary }} />
+        {showBrand && <span>OMARCHY</span>}
+      </button>
 
-        <div className="flex items-center gap-0.5 pl-1" role="tablist" aria-label="Workspaces">
-          {Array.from({ length: pageCount }).map((_, idx) => {
-            const active = activePanel === LauncherPanel.HOME && activePage === idx;
-            return (
-              <button
-                key={idx}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => onSelectPage(idx)}
-                className="h-5 w-5 cursor-pointer tabular-nums transition-colors oma-hover"
-                style={{
-                  backgroundColor: active ? palette.primary : 'transparent',
-                  color: active ? palette.background : palette.muted,
-                  fontWeight: active ? 700 : 500,
-                }}
-              >
-                {idx + 1}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Center: Waybar clock */}
+      {/* Center: Compact desktop clock */}
       <div className="hidden items-center gap-2 whitespace-nowrap tabular-nums sm:flex" style={{ color: palette.text }}>
         <span style={{ color: palette.muted }}>{dayLabel}</span>
         <span className="font-bold">{clockLabel}</span>
       </div>
 
-      {/* Right: compact status modules */}
+      {/* Right: Cloud, Notification Bell, Control Deck, Voice, Theme (no battery / wifi) */}
       <div className="flex shrink-0 items-center gap-1">
         <PWAInstallButton palette={palette} compact />
         {onOpenSync && (
           <button
             type="button"
             onClick={onOpenSync}
-            title={cloudConnected ? 'Firebase Cloud Sync connected' : 'Set up or sign in to Cloud Sync'}
-            className="inline-flex cursor-pointer items-center px-1.5 py-0.5 oma-hover"
+            aria-label="Cloud Sync"
+            title={cloudConnected ? 'Cloud Sync connected' : 'Sign in to Cloud Sync'}
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded oma-hover"
             style={{ color: cloudConnected ? palette.primary : palette.muted }}
           >
-            {cloudConnected ? <Cloud size={12} /> : <CloudOff size={12} />}
+            {cloudConnected ? <Cloud size={14} /> : <CloudOff size={14} />}
           </button>
         )}
         <button
           type="button"
           onClick={onOpenInbox}
+          aria-label="Notifications"
           title="Notification Inbox (Alt+I)"
-          className="inline-flex cursor-pointer items-center gap-1 px-1.5 py-0.5 tabular-nums oma-hover"
+          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded px-1.5 tabular-nums oma-hover"
           style={{ color: unreadCount > 0 ? palette.primary : palette.muted }}
         >
-          <Bell size={12} />
-          {unreadCount > 0 && <span className="font-bold">{unreadCount}</span>}
+          <Bell size={14} />
+          {unreadCount > 0 && <span className="text-[10px] font-bold">{unreadCount}</span>}
+        </button>
+        <button
+          type="button"
+          onClick={onOpenDeck}
+          aria-label="Control Deck"
+          title="Control Deck"
+          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded oma-hover"
+          style={{ color: palette.text }}
+        >
+          <SlidersHorizontal size={14} />
         </button>
         <button
           type="button"
           onClick={onOpenOmaracle}
-          title="Omaracle Voice Agent (Alt+O)"
-          className="inline-flex cursor-pointer items-center gap-1 px-1.5 py-0.5 oma-hover"
+          aria-label="Voice assistant"
+          title="Omaracle Voice Orb (Alt+O)"
+          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded oma-hover"
           style={{ color: palette.primary }}
         >
-          <Mic size={12} />
-          <span className="hidden md:inline">orb</span>
+          <Mic size={14} />
         </button>
         <button
           type="button"
           onClick={onOpenAppearance}
           title="Switch Omarchy Theme"
-          className="hidden cursor-pointer items-center gap-1 px-1.5 py-0.5 oma-hover md:inline-flex"
+          className="hidden cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 oma-hover md:inline-flex"
           style={{ color: palette.secondary }}
         >
           <Palette size={12} />
           <span>{themeLabel}</span>
         </button>
-        <button
-          type="button"
-          onClick={onOpenDeck}
-          title="Control Deck"
-          className="inline-flex cursor-pointer items-center gap-1 px-1.5 py-0.5 oma-hover"
-          style={{ color: palette.muted }}
-        >
-          <Wifi size={12} />
-          <span className="hidden lg:inline">{networkText}</span>
-        </button>
-        <button
-          type="button"
-          onClick={onOpenDeck}
-          title="Battery & Deck"
-          className="inline-flex cursor-pointer items-center gap-1 px-1.5 py-0.5 tabular-nums oma-hover"
-          style={{ color: palette.text }}
-        >
-          <Battery size={12} style={{ color: palette.primary }} />
-          <span>{batteryText}</span>
-        </button>
       </div>
-    </div>
+    </header>
   );
 };
 
@@ -245,24 +198,24 @@ export const OmarchyMenuModal: React.FC<OmarchyMenuModalProps> = ({
       : []),
     { icon: Command, label: 'Apps & Commands', hint: 'Ctrl+K', run: () => onCommand('apps') },
     { icon: Bell, label: 'Notification Inbox', hint: 'Alt+I', run: () => onCommand('inbox') },
+    { icon: SlidersHorizontal, label: 'Control Deck', hint: 'Deck', run: onOpenDeck },
     { icon: CircleDot, label: 'One-Thumb Radial Wheel', hint: 'Alt+W', run: onOpenWheel },
     { icon: Mic, label: 'Omaracle Voice Orb', hint: 'Alt+O', run: onOpenOmaracle },
     { icon: ImageIcon, label: 'Big Brother × Lumen', hint: 'Alt+L', run: () => onCommand('lumen') },
     { icon: Dumbbell, label: 'GymMane Tracker', hint: 'Alt+G', run: () => onCommand('gym') },
-    { icon: Palette, label: 'Style > Themes (colors.toml)', hint: 'Alt+S', run: onOpenAppearance },
+    { icon: Palette, label: 'Style > Themes & Liquid Glass', hint: 'Alt+S', run: onOpenAppearance },
     { icon: LayoutGrid, label: `Style > Home Face (${HOME_FACE_META[currentFace].label})`, hint: 'Cycle', run: onCycleFace },
     { icon: Palette, label: 'Style > Next Omarchy Theme', hint: 'Quick', run: onNextTheme },
     { icon: ImageIcon, label: 'Style > Next Art Wallpaper', hint: 'Alt+R', run: () => onCommand('art next') },
-    { icon: LayoutGrid, label: 'Install > .owl Widgets', hint: 'Store', run: () => onCommand('widgets') },
+    { icon: LayoutGrid, label: 'Widgets Store (.owl & Apps)', hint: 'Store', run: () => onCommand('widgets') },
     { icon: FolderOpen, label: 'Files Browser', hint: '~/files', run: () => onCommand('files') },
-    { icon: SlidersHorizontal, label: 'System > Control Deck', hint: 'Deck', run: onOpenDeck },
     { icon: Terminal, label: 'Terminal Console', hint: 'Alt+T', run: () => onCommand('help') },
-    { icon: Settings, label: 'Setup > Settings, Vault & PWA', hint: 'Enc', run: () => onCommand('settings') },
+    { icon: Settings, label: 'Setup > Settings, Guide & Sync', hint: 'Enc', run: () => onCommand('settings') },
   ];
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 p-4 pt-16 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/65 p-4 pt-16 backdrop-blur-sm"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -294,7 +247,7 @@ export const OmarchyMenuModal: React.FC<OmarchyMenuModalProps> = ({
           </button>
         </div>
 
-        <div className="divide-y" style={{ borderColor: `${palette.line}80` }}>
+        <div className="max-h-[70dvh] divide-y overflow-y-auto" style={{ borderColor: `${palette.line}80` }}>
           {entries.map((entry) => {
             const Icon = entry.icon;
             return (
@@ -308,11 +261,11 @@ export const OmarchyMenuModal: React.FC<OmarchyMenuModalProps> = ({
                 className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left font-mono text-xs transition-colors oma-hover"
                 style={{ borderColor: `${palette.line}55` }}
               >
-                <span className="flex items-center gap-3">
-                  <Icon size={14} style={{ color: palette.primary }} />
-                  <span>{entry.label}</span>
+                <span className="flex min-w-0 items-center gap-3">
+                  <Icon size={14} className="shrink-0" style={{ color: palette.primary }} />
+                  <span className="truncate">{entry.label}</span>
                 </span>
-                <span className="text-[10px]" style={{ color: palette.muted }}>
+                <span className="shrink-0 text-[10px]" style={{ color: palette.muted }}>
                   {entry.hint}
                 </span>
               </button>
@@ -323,3 +276,6 @@ export const OmarchyMenuModal: React.FC<OmarchyMenuModalProps> = ({
     </div>
   );
 };
+
+// Re-export enum check helper unused warning prevention
+export { LauncherPanel };

@@ -26,6 +26,7 @@ import {
   glassCss,
   HOME_FACE_META,
   HOME_SECTION_LABELS,
+  LIQUID_GLASS_PRESETS,
   parseOmarchyColorsToml,
   PRESET_ORDER,
   presetSettings,
@@ -310,17 +311,6 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
                 })}
               </div>
             </div>
-
-            <label className="flex cursor-pointer items-center gap-2.5 pt-1 text-xs">
-              <input
-                type="checkbox"
-                checked={appearance.tiltParallax ?? true}
-                onChange={(e) => onChange({ ...appearance, tiltParallax: e.target.checked })}
-              />
-              <span style={{ color: palette.text }}>
-                Subtle tilt parallax <span style={{ color: palette.muted }}>· frames stay still, inner content breathes</span>
-              </span>
-            </label>
           </TerminalCard>
 
           <TerminalCard title="Omalauncher Home Face" appearance={appearance} palette={palette} className="md:col-span-2">
@@ -790,63 +780,167 @@ export const AppearanceStudio: React.FC<AppearanceStudioProps> = ({
       )}
 
       {tab === 'glass' && (
-        <TerminalCard title="Glass & surface tuning" appearance={appearance} palette={palette}>
-          <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm">
-            <input
-              type="checkbox"
-              checked={appearance.glass.enabled}
-              onChange={(e) =>
-                onChange({ ...appearance, glass: { ...appearance.glass, enabled: e.target.checked } })
-              }
-            />
-            <span style={{ color: palette.text }}>Enable translucent glass surfaces</span>
-          </label>
-          <div className="grid gap-4 pt-2 sm:grid-cols-2">
-            <SliderRow
-              label="Opacity"
-              value={appearance.glass.opacity}
-              onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, opacity: v } })}
-              palette={palette}
-            />
-            <SliderRow
-              label="Backdrop blur"
-              value={appearance.glass.blur}
-              onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, blur: v } })}
-              palette={palette}
-            />
-            <SliderRow
-              label="Accent tint"
-              value={appearance.glass.tint}
-              onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, tint: v } })}
-              palette={palette}
-            />
-            <SliderRow
-              label="Edge rim highlight"
-              value={appearance.glass.rim}
-              onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, rim: v } })}
-              palette={palette}
-            />
-            <SliderRow
-              label="Reflection sheen"
-              value={appearance.glass.reflection}
-              onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, reflection: v } })}
-              palette={palette}
-            />
-            <SliderRow
-              label="Shadow depth"
-              value={appearance.glass.shadow}
-              onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, shadow: v } })}
-              palette={palette}
-            />
-            <SliderRow
-              label="Corner radius"
-              value={appearance.glass.corners}
-              format={(v) => `${Math.round(v * 30)}px`}
-              onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, corners: v } })}
-              palette={palette}
-            />
-          </div>
-        </TerminalCard>
+        <div className="flex flex-col gap-4">
+          <TerminalCard title="Liquid Glass Optical Studio" appearance={appearance} palette={palette}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={appearance.glass.enabled}
+                  onChange={(e) =>
+                    onChange({ ...appearance, glass: { ...appearance.glass, enabled: e.target.checked } })
+                  }
+                />
+                <span style={{ color: palette.text }}>Enable Liquid Glass optics</span>
+              </label>
+              <span className="font-mono text-[10px]" style={{ color: palette.muted }}>
+                GPU-composited · 120Hz friendly
+              </span>
+            </div>
+
+            {/* Live optical preview tile */}
+            <div
+              className="relative flex min-h-[104px] items-center justify-center overflow-hidden border p-4"
+              style={{
+                borderColor: palette.line,
+                background: `radial-gradient(circle at 20% 25%, ${palette.primary}66, transparent 52%), radial-gradient(circle at 82% 75%, ${palette.secondary}66, ${palette.background} 70%)`,
+              }}
+            >
+              <div
+                className="flex w-full max-w-sm flex-col gap-1 px-4 py-3"
+                style={glassCss(palette, { ...appearance, glass: { ...appearance.glass, enabled: true } })}
+              >
+                <div className="flex items-center justify-between font-mono text-[11px] font-bold" style={{ color: palette.text }}>
+                  <span>Optical preview</span>
+                  <span style={{ color: palette.primary }}>
+                    {Math.round((appearance.glass.lightDirection ?? 0.13) * 360)}°
+                  </span>
+                </div>
+                <div className="text-[11px]" style={{ color: palette.muted }}>
+                  Blur {Math.round(appearance.glass.blur * 30)}px · Refract {Math.round(appearance.glass.refraction * 100)}% · Prism {Math.round(appearance.glass.dispersion * 100)}%
+                </div>
+              </div>
+            </div>
+
+            {/* Optical glass presets */}
+            <div className="flex flex-col gap-2">
+              <div className="text-xs font-semibold" style={{ color: palette.text }}>
+                Optical glass presets
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {LIQUID_GLASS_PRESETS.map((preset) => {
+                  const active = appearance.glass.enabled && appearance.glass.preset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => onChange({ ...appearance, glass: { ...preset.settings } })}
+                      className="flex cursor-pointer flex-col gap-0.5 border p-3 text-left transition-colors oma-hover"
+                      style={{
+                        borderColor: active ? palette.primary : palette.line,
+                        backgroundColor: active ? `${palette.primary}1C` : `${palette.background}66`,
+                        color: palette.text,
+                      }}
+                    >
+                      <span className="text-xs font-semibold" style={{ color: active ? palette.primary : palette.text }}>
+                        {preset.label}
+                      </span>
+                      <span className="text-[11px]" style={{ color: palette.muted }}>
+                        {preset.subtitle}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </TerminalCard>
+
+          <TerminalCard title="Optics, refraction & reflections" appearance={appearance} palette={palette}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SliderRow
+                label="Opacity"
+                value={appearance.glass.opacity}
+                onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, opacity: v, preset: undefined } })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Backdrop blur"
+                value={appearance.glass.blur}
+                format={(v) => `${Math.round(v * 30)}px`}
+                onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, blur: v, preset: undefined } })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Refraction index"
+                value={appearance.glass.refraction}
+                onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, refraction: v, preset: undefined } })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Chromatic dispersion"
+                value={appearance.glass.dispersion}
+                onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, dispersion: v, preset: undefined } })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Lens depth"
+                value={appearance.glass.lensDepth}
+                onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, lensDepth: v, preset: undefined } })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Reflection sheen"
+                value={appearance.glass.reflection}
+                onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, reflection: v, preset: undefined } })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Reflection width"
+                value={appearance.glass.reflectionWidth}
+                onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, reflectionWidth: v, preset: undefined } })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Light direction"
+                value={appearance.glass.lightDirection}
+                format={(v) => `${Math.round(v * 360)}°`}
+                onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, lightDirection: v, preset: undefined } })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Edge rim highlight"
+                value={appearance.glass.rim}
+                onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, rim: v, preset: undefined } })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Rim thickness"
+                value={appearance.glass.rimWidth}
+                onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, rimWidth: v, preset: undefined } })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Accent tint"
+                value={appearance.glass.tint}
+                onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, tint: v, preset: undefined } })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Shadow depth"
+                value={appearance.glass.shadow}
+                onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, shadow: v, preset: undefined } })}
+                palette={palette}
+              />
+              <SliderRow
+                label="Corner radius"
+                value={appearance.glass.corners}
+                format={(v) => `${Math.round(v * 26)}px`}
+                onChange={(v) => onChange({ ...appearance, glass: { ...appearance.glass, corners: v, preset: undefined } })}
+                palette={palette}
+              />
+            </div>
+          </TerminalCard>
+        </div>
       )}
 
       {tab === 'clock' && (

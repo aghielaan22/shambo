@@ -308,3 +308,88 @@ export function appMatches(app: LauncherApp, query: string): boolean {
 export function resolveSavedComponent(apps: LauncherApp[], value: string): LauncherApp | undefined {
   return apps.find((a) => a.component === value || a.packageName === value);
 }
+
+/** Clean external apps shown on web/preview when Android PackageManager isn't present. */
+export const EXTERNAL_PREVIEW_APPS: LauncherApp[] = [
+  {
+    label: 'Outlook',
+    packageName: 'com.microsoft.office.outlook',
+    component: 'com.microsoft.office.outlook/.MainActivity',
+    category: 'Mail',
+    iconKey: 'mail',
+    accent: '#4F9CF9',
+    description: 'Microsoft Outlook mail & calendar',
+    shortcuts: [],
+  },
+  {
+    label: 'Gemini',
+    packageName: 'com.google.android.apps.bard',
+    component: 'com.google.android.apps.bard/.MainActivity',
+    category: 'Assistant',
+    iconKey: 'sparkles',
+    accent: '#A78BFA',
+    description: 'Google Gemini assistant',
+    shortcuts: [],
+  },
+  {
+    label: 'Maps',
+    packageName: 'com.google.android.apps.maps',
+    component: 'com.google.android.apps.maps/.MapsActivity',
+    category: 'Navigation',
+    iconKey: 'map-pin',
+    accent: '#4ADE80',
+    description: 'Google Maps directions & places',
+    shortcuts: [],
+  },
+  {
+    label: 'Calendar',
+    packageName: 'com.google.android.calendar',
+    component: 'com.google.android.calendar/.AllInOneActivity',
+    category: 'Schedule',
+    iconKey: 'calendar',
+    accent: '#FB7185',
+    description: 'Events & reminders',
+    shortcuts: [],
+  },
+  {
+    label: 'Spotify',
+    packageName: 'com.spotify.music',
+    component: 'com.spotify.music/.MainActivity',
+    category: 'Media',
+    iconKey: 'disc',
+    accent: '#22C55E',
+    description: 'Music & podcasts',
+    shortcuts: [],
+  },
+  {
+    label: 'WhatsApp',
+    packageName: 'com.whatsapp',
+    component: 'com.whatsapp/.Main',
+    category: 'Messaging',
+    iconKey: 'message-circle',
+    accent: '#34D399',
+    description: 'Chats & calls',
+    shortcuts: [],
+  },
+  {
+    label: 'YouTube',
+    packageName: 'com.google.android.youtube',
+    component: 'com.google.android.youtube/.HomeActivity',
+    category: 'Media',
+    iconKey: 'play',
+    accent: '#F87171',
+    description: 'Videos & subscriptions',
+    shortcuts: [],
+  },
+  {
+    label: 'Drive',
+    packageName: 'com.google.android.apps.docs',
+    component: 'com.google.android.apps.docs/.app.NewMainProxyActivity',
+    category: 'Files',
+    iconKey: 'folder-open',
+    accent: '#FBBF24',
+    description: 'Google Drive documents',
+    shortcuts: [],
+  },
+];
+

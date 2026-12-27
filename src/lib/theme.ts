@@ -774,7 +774,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   homeFace: HomeFace.GRID,
   pageCount: 3,
   iconTint: IconTintMode.MONOCHROME,
-  tiltParallax: true,
+  tiltParallax: false,
 };
 
 export interface PresetDefinition {
@@ -1158,13 +1158,155 @@ export function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha))})`;
 }
 
+export interface LiquidGlassPreset {
+  id: string;
+  label: string;
+  subtitle: string;
+  settings: GlassSettings;
+}
+
+export const LIQUID_GLASS_PRESETS: LiquidGlassPreset[] = [
+  {
+    id: 'optical-clear',
+    label: 'Optical Clear',
+    subtitle: 'Crisp low-haze lens clarity',
+    settings: {
+      enabled: true,
+      preset: 'optical-clear',
+      opacity: 0.28,
+      blur: 0.42,
+      refraction: 0.72,
+      dispersion: 0.26,
+      lensDepth: 0.55,
+      reflection: 0.72,
+      reflectionWidth: 0.32,
+      lightDirection: 0.14,
+      rim: 0.82,
+      rimWidth: 0.34,
+      tint: 0.08,
+      shadow: 0.38,
+      corners: 0.78,
+    },
+  },
+  {
+    id: 'liquid-prism',
+    label: 'Liquid Prism',
+    subtitle: 'Refractive rainbow edge dispersion',
+    settings: {
+      enabled: true,
+      preset: 'liquid-prism',
+      opacity: 0.34,
+      blur: 0.56,
+      refraction: 0.92,
+      dispersion: 0.78,
+      lensDepth: 0.82,
+      reflection: 0.84,
+      reflectionWidth: 0.44,
+      lightDirection: 0.19,
+      rim: 0.92,
+      rimWidth: 0.42,
+      tint: 0.22,
+      shadow: 0.48,
+      corners: 0.88,
+    },
+  },
+  {
+    id: 'frosted-crystal',
+    label: 'Frosted Crystal',
+    subtitle: 'High blur milky satin diffusion',
+    settings: {
+      enabled: true,
+      preset: 'frosted-crystal',
+      opacity: 0.62,
+      blur: 0.88,
+      refraction: 0.42,
+      dispersion: 0.18,
+      lensDepth: 0.36,
+      reflection: 0.48,
+      reflectionWidth: 0.62,
+      lightDirection: 0.11,
+      rim: 0.64,
+      rimWidth: 0.28,
+      tint: 0.16,
+      shadow: 0.32,
+      corners: 0.64,
+    },
+  },
+  {
+    id: 'smoked-obsidian',
+    label: 'Smoked Obsidian',
+    subtitle: 'Deep dark architectural glass',
+    settings: {
+      enabled: true,
+      preset: 'smoked-obsidian',
+      opacity: 0.78,
+      blur: 0.68,
+      refraction: 0.48,
+      dispersion: 0.12,
+      lensDepth: 0.44,
+      reflection: 0.42,
+      reflectionWidth: 0.28,
+      lightDirection: 0.08,
+      rim: 0.55,
+      rimWidth: 0.24,
+      tint: 0.1,
+      shadow: 0.72,
+      corners: 0.52,
+    },
+  },
+  {
+    id: 'amber-apothecary',
+    label: 'Amber Apothecary',
+    subtitle: 'Warm tinted blown-glass sheen',
+    settings: {
+      enabled: true,
+      preset: 'amber-apothecary',
+      opacity: 0.5,
+      blur: 0.52,
+      refraction: 0.64,
+      dispersion: 0.42,
+      lensDepth: 0.62,
+      reflection: 0.66,
+      reflectionWidth: 0.5,
+      lightDirection: 0.24,
+      rim: 0.76,
+      rimWidth: 0.36,
+      tint: 0.58,
+      shadow: 0.44,
+      corners: 0.72,
+    },
+  },
+  {
+    id: 'ultra-thin',
+    label: 'Ultra Thin',
+    subtitle: 'Hairline rim · near-invisible sheet',
+    settings: {
+      enabled: true,
+      preset: 'ultra-thin',
+      opacity: 0.16,
+      blur: 0.24,
+      refraction: 0.38,
+      dispersion: 0.14,
+      lensDepth: 0.22,
+      reflection: 0.52,
+      reflectionWidth: 0.22,
+      lightDirection: 0.12,
+      rim: 0.68,
+      rimWidth: 0.18,
+      tint: 0.04,
+      shadow: 0.2,
+      corners: 0.6,
+    },
+  },
+];
+
 export function glassCss(
   palette: TerminalPalette,
   appearance: Appearance,
   opts?: { minimumOpacity?: number; elevationMultiplier?: number }
 ): React.CSSProperties {
   const g = appearance.glass;
-  const radius = Math.round(g.corners * 24);
+  const radius = Math.round(g.corners * 26);
   if (!g.enabled) {
     return {
       backgroundColor: palette.isLight ? hexToRgba(palette.panel, 0.96) : hexToRgba(palette.panel, 0.94),
@@ -1174,32 +1316,63 @@ export function glassCss(
     };
   }
   const opacity = Math.max(g.opacity, opts?.minimumOpacity ?? 0);
-  const blurPx = Math.round(g.blur * 28);
+  const blurPx = Math.round(g.blur * 30);
+  const satPct = 105 + Math.round(g.refraction * 45 + g.dispersion * 55);
+  const brightnessPct = palette.isLight ? 100 + Math.round(g.reflection * 6) : 100 + Math.round(g.lensDepth * 8);
   const shadowStrength = g.shadow * (opts?.elevationMultiplier ?? 1);
-  const rimAlpha = Math.max(0.18, g.rim * 0.45);
+  const rimWidthPx = Math.max(1, Number((0.75 + g.rimWidth * 1.4).toFixed(2)));
+  const rimAlpha = Math.max(0.16, g.rim * 0.55);
+  const angleDeg = Math.round((g.lightDirection ?? 0.13) * 360);
+  const reflWidthPct = Math.round(14 + g.reflectionWidth * 44);
   const tintBg = `color-mix(in srgb, ${palette.panel} ${Math.round(opacity * 100)}%, ${hexToRgba(
     palette.primary,
-    g.tint * 0.14
+    g.tint * 0.24
   )})`;
+
+  // Optical specular reflection sheen + chromatic edge dispersion gradient
+  const sheenAlpha = Math.min(0.42, g.reflection * (palette.isLight ? 0.38 : 0.2));
+  const prismAlpha = Math.min(0.24, g.dispersion * 0.22);
+  const backgroundImage = [
+    sheenAlpha > 0.01
+      ? `linear-gradient(${angleDeg}deg, rgba(255,255,255,${sheenAlpha.toFixed(3)}) 0%, rgba(255,255,255,0) ${reflWidthPct}%)`
+      : null,
+    prismAlpha > 0.01
+      ? `linear-gradient(${(angleDeg + 125) % 360}deg, rgba(125,211,252,${prismAlpha.toFixed(3)}) 0%, rgba(244,114,182,${(prismAlpha * 0.65).toFixed(3)}) 50%, rgba(167,139,250,0) 100%)`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+  const depthInset = g.lensDepth > 0.04 ? Math.round(g.lensDepth * 14) : 0;
+  const shadows: string[] = [];
+  if (shadowStrength > 0.02) {
+    shadows.push(
+      palette.isLight
+        ? `0 ${Math.round(10 * shadowStrength)}px ${Math.round(28 * shadowStrength)}px rgba(15, 23, 42, ${(0.14 * shadowStrength).toFixed(3)})`
+        : `0 ${Math.round(12 * shadowStrength)}px ${Math.round(32 * shadowStrength)}px rgba(0, 0, 0, ${(0.44 * shadowStrength).toFixed(3)})`
+    );
+  }
+  if (g.reflection > 0.02) {
+    shadows.push(`inset 0 1px 0 rgba(255, 255, 255, ${(g.reflection * 0.28).toFixed(3)})`);
+  }
+  if (depthInset > 0) {
+    shadows.push(`inset 0 -${Math.round(depthInset * 0.4)}px ${depthInset}px ${hexToRgba(palette.secondary, g.refraction * 0.14)}`);
+  }
+  if (g.dispersion > 0.15) {
+    shadows.push(`inset 1px 0 0 rgba(125, 211, 252, ${(g.dispersion * 0.22).toFixed(3)})`);
+    shadows.push(`inset -1px 0 0 rgba(244, 114, 182, ${(g.dispersion * 0.18).toFixed(3)})`);
+  }
 
   return {
     backgroundColor: tintBg,
-    backdropFilter: blurPx > 0 ? `blur(${blurPx}px) saturate(${110 + Math.round(g.dispersion * 35)}%)` : undefined,
-    WebkitBackdropFilter: blurPx > 0 ? `blur(${blurPx}px) saturate(${110 + Math.round(g.dispersion * 35)}%)` : undefined,
-    border: `1px solid color-mix(in srgb, ${palette.line} ${Math.round((1 - g.rim * 0.3) * 100)}%, ${hexToRgba(
-      palette.secondary,
-      rimAlpha * 0.45
+    backgroundImage: backgroundImage || undefined,
+    backdropFilter: blurPx > 0 ? `blur(${blurPx}px) saturate(${satPct}%) brightness(${brightnessPct}%)` : undefined,
+    WebkitBackdropFilter: blurPx > 0 ? `blur(${blurPx}px) saturate(${satPct}%) brightness(${brightnessPct}%)` : undefined,
+    border: `${rimWidthPx}px solid color-mix(in srgb, ${palette.line} ${Math.round((1 - g.rim * 0.45) * 100)}%, ${hexToRgba(
+      palette.text,
+      rimAlpha * 0.55
     )})`,
     borderRadius: `${radius}px`,
-    boxShadow:
-      shadowStrength > 0.02
-        ? palette.isLight
-          ? `0 ${Math.round(8 * shadowStrength)}px ${Math.round(24 * shadowStrength)}px rgba(15, 23, 42, ${
-              0.12 * shadowStrength
-            })`
-          : `0 ${Math.round(10 * shadowStrength)}px ${Math.round(28 * shadowStrength)}px rgba(0, 0, 0, ${
-              0.38 * shadowStrength
-            }), inset 0 1px 0 ${hexToRgba(palette.text, g.reflection * 0.14)}`
-        : undefined,
+    boxShadow: shadows.length > 0 ? shadows.join(', ') : undefined,
   };
 }

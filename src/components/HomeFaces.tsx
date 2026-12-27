@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bookmark, BookOpen, ChevronLeft, ChevronRight, Compass, Dumbbell, Image as ImageIcon, Timer } from 'lucide-react';
+import { Bookmark, BookOpen, ChevronLeft, ChevronRight, Compass, Dumbbell, ExternalLink, Image as ImageIcon, Timer } from 'lucide-react';
 import {
   Appearance,
   CustomOwlWidgetSpec,
@@ -10,6 +10,7 @@ import {
   TerminalPalette,
   WorkspaceData,
 } from '../types';
+import { launchNativeApp } from '../lib/androidBridge';
 import { workoutsThisWeekCount } from '../lib/gymData';
 import { contrastOn, glassCss, THEME_PROFILES } from '../lib/theme';
 import { OwlExtraWidget } from './OwlExtraWidgets';
@@ -80,6 +81,56 @@ export const OwlWidgetCard: React.FC<OwlWidgetCardProps> = ({
 
   const themeTitle = THEME_PROFILES[appearance.palette]?.title ?? appearance.palette;
   const activeWs = workspaces.spaces.find((s) => s.id === workspaces.activeId);
+
+  if (spec.kind === 'app_card') {
+    const accent = spec.accent || palette.primary;
+    const handleOpen = () => {
+      if (spec.launchPackage && launchNativeApp(spec.launchPackage)) return;
+      if (spec.webUrl) {
+        const a = document.createElement('a');
+        a.href = spec.webUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.click();
+        return;
+      }
+      if (spec.command) onCommand(spec.command);
+    };
+    return (
+      <button
+        type="button"
+        onClick={handleOpen}
+        className="flex w-full cursor-pointer items-center justify-between gap-3 border p-3.5 text-left transition-colors oma-hover hover:border-[var(--shambo-primary)]"
+        style={{
+          borderColor: palette.line,
+          backgroundColor: `${palette.background}88`,
+          borderRadius: `${Math.round(appearance.glass.corners * 20)}px`,
+        }}
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <div
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border font-mono text-sm font-bold"
+            style={{
+              borderColor: `${accent}66`,
+              backgroundColor: `${accent}22`,
+              color: accent,
+            }}
+          >
+            {spec.name.slice(0, 1).toUpperCase()}
+          </div>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold" style={{ color: palette.text }}>
+              {spec.name}
+            </div>
+            <div className="truncate text-[11px]" style={{ color: palette.muted }}>
+              {spec.subtitle ?? spec.description}
+            </div>
+          </div>
+        </div>
+        <ExternalLink size={14} className="shrink-0 opacity-70" style={{ color: accent }} />
+      </button>
+    );
+  }
 
   if (spec.kind === 'fetch') {
     return (

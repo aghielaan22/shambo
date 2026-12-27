@@ -682,45 +682,55 @@ export const GuideScreen: React.FC<{
 }> = ({ appearance, palette, onCommand }) => {
   const entries = [
     {
-      title: 'Big Brother',
-      detail: 'Import photos, attach or paste recognized text, scan QR/barcodes, and use Handoff to draft calendar events, Maps links, or RM receipt entries.',
-      cmd: 'big brother',
+      title: 'Default Home & 120Hz Android Setup',
+      detail: 'Copy android-overrides/AndroidManifest.xml and MainActivity.java into your generated Capacitor android/ project, rebuild, then tap Omarchy Menu → Set as default home app. MainActivity automatically selects your phone’s highest refresh rate (up to 120Hz).',
+      cmd: 'settings',
     },
     {
-      title: 'Money and bill splitting',
-      detail: 'Track income and expenses in RM, set monthly and category budgets, and split any total down to the exact sen.',
-      cmd: 'money',
+      title: 'Voice & Microphone Permissions',
+      detail: 'Tap the Mic icon in the top bar or command bar. On Android, allow Microphone access (RECORD_AUDIO) when prompted—or enable it under Settings → Apps → SHAMBO → Permissions → Microphone. WebView speech recognition requires an active internet connection.',
+      cmd: 'system',
     },
     {
-      title: 'Workspaces and recipes',
-      detail: 'Group notes, links, captures, and pinned actions by project. Recipes switch workspaces and start focus timers in one tap.',
-      cmd: 'workspace',
+      title: 'Top Bar, Pages & Control Deck',
+      detail: 'The Omarchy top bar stays minimal: Menu on the left, and Cloud Sync, Notifications, Control Deck icon, Voice Orb, and Theme on the right. Home page numbers (1–5) sit inside Home directly. Swipe-up deck gesture has been replaced by the dedicated Control Deck icon beside Notifications.',
+      cmd: 'deck',
     },
     {
-      title: 'Unlock Pet',
-      detail: 'Interactive 24×24 pixel-art companion that tracks daily unlock goals, focus coins, daily quests, and cosmetic scenes.',
-      cmd: 'pet',
+      title: 'Apps vs. Features Separation',
+      detail: 'The Apps tab scans and launches only actual installed phone apps (via QUERY_ALL_PACKAGES on Android). Built-in SHAMBO tools—GymMane, Big Brother × Lumen, Money, Workspaces, Unlock Pet, and Files—live cleanly in the Features tab or via quick commands.',
+      cmd: 'apps',
     },
     {
-      title: 'Appearance and thoughtful setups',
-      detail: 'Switch between Quiet Paper, Night Rice, Glass Atelier, Risograph, Blueprint, and Phosphor setups, tune tilt parallax, icon tinting, glass blur, clock faces, and Home order.',
+      title: 'Direct Widget Placement (+ Home / + Deck)',
+      detail: 'Open the Widgets Store to add Outlook, Gemini, Google Maps, Calendar, Spotify, WhatsApp, YouTube, Drive, or any .owl widget directly to Home or Control Deck. Move widgets between Home and Deck anytime without scrolling through stacks.',
+      cmd: 'widgets',
+    },
+    {
+      title: 'Search Bar & Quick Commands',
+      detail: 'The Search & Command bar sits cleanly above the Home clock. Try: gym, lumen, money, note <text>, todo <text>, idea <text>, eink on/off, art next, focus 25, or theme gruvbox. Press Ctrl+K for the instant command palette.',
+      cmd: 'help',
+    },
+    {
+      title: 'Liquid Glass Optical Studio',
+      detail: 'Choose from 6 optical glass presets (Optical Clear, Liquid Prism, Frosted Crystal, Smoked Obsidian, Amber Apothecary, Ultra Thin), or fine-tune blur, refraction, chromatic dispersion, lens depth, reflection sheen, width, light angle (0–360°), rim thickness, and corner radius.',
       cmd: 'appearance',
     },
     {
-      title: 'Control Deck and command palette',
-      detail: 'Press Ctrl+K or click the search dock to jump to apps or type commands like focus 25, theme amber, split, or battery.',
-      cmd: 'deck',
+      title: 'Real System Monitor & Cloud Sync',
+      detail: 'Inside the Android APK, System reads real device model, Android version, resolution, refresh rate (Hz), free/total RAM, internal storage, battery temperature/health, uptime, and permissions. Sign in with Google inside Settings to sync across devices with resilient offline fallback.',
+      cmd: 'system',
     },
   ];
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-3 md:grid-cols-2">
       {entries.map((e) => (
-        <TerminalCard key={e.title} title={e.title} appearance={appearance} palette={palette}>
+        <TerminalCard key={e.title} title={e.title} appearance={appearance} palette={palette} className="min-w-0">
           <p className="text-xs leading-relaxed" style={{ color: palette.text }}>
             {e.detail}
           </p>
           <TerminalButton palette={palette} onClick={() => onCommand(e.cmd)}>
-            Open {e.title}
+            Open
           </TerminalButton>
         </TerminalCard>
       ))}

@@ -168,6 +168,7 @@ export interface GlassSettings {
   tint: number;
   shadow: number;
   corners: number;
+  preset?: string;
 }
 
 export interface ClockSettings {
@@ -420,9 +421,14 @@ export interface CustomOwlWidgetSpec {
     | 'shortcut_deck'
     | 'ambient_timer'
     | 'sun_arc'
+    | 'app_card'
     | 'custom_text';
   customLines?: string[];
   command?: string;
+  launchPackage?: string;
+  webUrl?: string;
+  subtitle?: string;
+  accent?: string;
 }
 
 export type WidgetPlacement = 'Home' | 'Deck' | string; // string = workspaceId

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Mic, MicOff, Send, Volume2, VolumeX, X } from 'lucide-react';
 import { TerminalPalette } from '../types';
+import { hasNativeMicPermission, requestNativeMicPermission } from '../lib/androidBridge';
 import { TerminalButton } from './TerminalCard';
 
 interface OmaracleOrbProps {
@@ -123,45 +124,67 @@ export const OmaracleOrb: React.FC<OmaracleOrbProps> = ({
   );
 
   const startListening = () => {
+    const micGranted = hasNativeMicPermission();
+    if (micGranted === false) {
+      requestNativeMicPermission();
+      setStatus('Allow microphone access in the Android popup, then tap the orb again.');
+      return;
+    }
+
     const win = window as unknown as {
       SpeechRecognition?: new () => {
         lang: string;
+        interimResults: boolean;
         onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
+        onerror: (ev?: { error?: string }) => void;
         onend: () => void;
         start: () => void;
       };
       webkitSpeechRecognition?: new () => {
         lang: string;
+        interimResults: boolean;
         onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
+        onerror: (ev?: { error?: string }) => void;
         onend: () => void;
         start: () => void;
       };
     };
     const SR = win.SpeechRecognition ?? win.webkitSpeechRecognition;
     if (!SR) {
-      setStatus('Browser voice input unavailable — type a command below.');
+      setStatus('Voice input is not supported in this WebView — type a command below.');
       return;
     }
     try {
       const recog = new SR();
       recog.lang = 'en-US';
+      recog.interimResults = false;
       setListening(true);
-      setStatus('Listening...');
+      setStatus('Listening… speak a command');
       recog.onresult = (ev) => {
         const transcript = ev.results?.[0]?.[0]?.transcript ?? '';
         if (transcript) handleIntent(transcript);
       };
-      recog.onerror = () => {
+      recog.onerror = (ev) => {
         setListening(false);
-        setStatus('Could not hear speech — try typing.');
+        const code = ev?.error ?? '';
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          requestNativeMicPermission();
+          setStatus('Microphone permission blocked — allow Mic in Android Settings → Apps → SHAMBO → Permissions.');
+        } else if (code === 'no-speech') {
+          setStatus('No speech detected — tap the orb and speak clearly.');
+        } else if (code === 'audio-capture') {
+          setStatus('Microphone busy or unavailable — close other audio apps and retry.');
+        } else if (code === 'network') {
+          setStatus('Speech recognition needs internet access — check connection or type below.');
+        } else {
+          setStatus(`Could not capture speech${code ? ` (${code})` : ''} — try typing below.`);
+        }
       };
       recog.onend = () => setListening(false);
       recog.start();
     } catch {
       setListening(false);
-      setStatus('Microphone unavailable.');
+      setStatus('Microphone unavailable — check Android Mic permission.');
     }
   };
 

@@ -1,4 +1,4 @@
-// Capability detection for PWA / Android WebView / Capacitor bridge readiness
+// Capability detection & native Android bridge (ShamboAndroid) helpers
 
 export interface BridgeCapability {
   id: string;
@@ -7,11 +7,53 @@ export interface BridgeCapability {
   detail: string;
 }
 
+export interface NativeDeviceInfo {
+  manufacturer?: string;
+  brand?: string;
+  model?: string;
+  device?: string;
+  androidVersion?: string;
+  sdkInt?: number;
+  securityPatch?: string;
+  cores?: number;
+  abi?: string;
+  uptimeMs?: number;
+  networkType?: string;
+  isDefaultLauncher?: boolean;
+  micGranted?: boolean;
+  screenWidth?: number;
+  screenHeight?: number;
+  densityDpi?: number;
+  refreshRate?: number;
+  maxRefreshRate?: number;
+  ramTotalBytes?: number;
+  ramAvailBytes?: number;
+  ramLow?: boolean;
+  storageTotalBytes?: number;
+  storageAvailBytes?: number;
+  batteryPct?: number;
+  batteryCharging?: boolean;
+  batteryTempC?: number;
+  batteryPlugged?: string;
+  batteryHealth?: string;
+}
+
+export interface NativeInstalledApp {
+  label: string;
+  packageName: string;
+  component: string;
+}
+
 interface ShamboAndroidNativeBridge {
   isAvailable?: () => boolean;
   isDefaultLauncher?: () => boolean;
   requestDefaultLauncher?: () => string;
   openHomeSettings?: () => void;
+  hasMicPermission?: () => boolean;
+  requestMicPermission?: () => void;
+  getDeviceInfoJson?: () => string;
+  getInstalledAppsJson?: () => string;
+  launchApp?: (packageName: string) => boolean;
 }
 
 function getNativeBridge(): ShamboAndroidNativeBridge | null {
@@ -63,6 +105,62 @@ export function openHomeAppSettings(): boolean {
   }
 }
 
+export function hasNativeMicPermission(): boolean | null {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.hasMicPermission !== 'function') return null;
+  try {
+    return Boolean(bridge.hasMicPermission());
+  } catch {
+    return null;
+  }
+}
+
+export function requestNativeMicPermission(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.requestMicPermission !== 'function') return false;
+  try {
+    bridge.requestMicPermission();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getNativeDeviceInfo(): NativeDeviceInfo | null {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.getDeviceInfoJson !== 'function') return null;
+  try {
+    const raw = bridge.getDeviceInfoJson();
+    if (!raw) return null;
+    return JSON.parse(raw) as NativeDeviceInfo;
+  } catch {
+    return null;
+  }
+}
+
+export function getNativeInstalledApps(): NativeInstalledApp[] | null {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.getInstalledAppsJson !== 'function') return null;
+  try {
+    const raw = bridge.getInstalledAppsJson();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as NativeInstalledApp[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function launchNativeApp(packageName: string): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.launchApp !== 'function') return false;
+  try {
+    return Boolean(bridge.launchApp(packageName));
+  } catch {
+    return false;
+  }
+}
+
 export function probeBridgeCapabilities(): BridgeCapability[] {
   const w = typeof window !== 'undefined' ? (window as unknown as Record<string, unknown>) : {};
   const nav = typeof navigator !== 'undefined' ? (navigator as unknown as Record<string, unknown>) : {};
@@ -75,13 +173,42 @@ export function probeBridgeCapabilities(): BridgeCapability[] {
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
   const hasNativeHomeBridge = isNativeLauncherBridgeAvailable();
   const isHomeDefault = hasNativeHomeBridge && isDefaultHomeLauncher();
+  const micPerm = hasNativeMicPermission();
 
   return [
     {
+      id: 'android_home',
+      label: 'Default Home Role & Launcher',
+      status: isHomeDefault ? 'ready' : hasNativeHomeBridge ? 'permission' : 'native_only',
+      detail: isHomeDefault
+        ? 'SHAMBO is active as your default Android home app.'
+        : hasNativeHomeBridge
+        ? 'Tap Set as default home in Settings or Omarchy Menu.'
+        : 'Apply android-overrides/ files after npx cap add android.',
+    },
+    {
+      id: 'apps_scan',
+      label: 'Installed Apps Scanner',
+      status: hasNativeHomeBridge ? 'ready' : 'native_only',
+      detail: hasNativeHomeBridge
+        ? 'Scanning real phone apps via PackageManager.'
+        : 'Requires Android APK with QUERY_ALL_PACKAGES.',
+    },
+    {
+      id: 'mic',
+      label: 'Microphone / Voice Permission',
+      status: micPerm === true ? 'ready' : micPerm === false ? 'permission' : 'SpeechRecognition' in w || 'webkitSpeechRecognition' in w ? 'ready' : 'unavailable',
+      detail: micPerm === true
+        ? 'RECORD_AUDIO granted on device.'
+        : micPerm === false
+        ? 'Tap Mic to grant microphone access in Android.'
+        : 'Browser speech dictation checked at runtime.',
+    },
+    {
       id: 'standalone',
       label: 'Installed PWA / Home Screen',
-      status: isStandalone ? 'ready' : 'permission',
-      detail: isStandalone ? 'Running in standalone app window.' : 'Install via app menu for full-screen Android mode.',
+      status: isStandalone || hasNativeHomeBridge ? 'ready' : 'permission',
+      detail: isStandalone || hasNativeHomeBridge ? 'Running in standalone launcher window.' : 'Install via app menu for full-screen mode.',
     },
     {
       id: 'sw',
@@ -101,16 +228,10 @@ export function probeBridgeCapabilities(): BridgeCapability[] {
       status: notifPerm === 'granted' ? 'ready' : notifPerm === 'default' ? 'permission' : 'unavailable',
       detail:
         notifPerm === 'granted'
-          ? 'Browser notifications allowed for digests & timers.'
+          ? 'Notifications allowed for digests & timers.'
           : notifPerm === 'default'
           ? 'Tap Enable in Notification Inbox to allow alerts.'
-          : 'Blocked or unsupported by browser.',
-    },
-    {
-      id: 'speech',
-      label: 'Omaracle Voice Input',
-      status: 'SpeechRecognition' in w || 'webkitSpeechRecognition' in w ? 'ready' : 'unavailable',
-      detail: 'SpeechRecognition' in w || 'webkitSpeechRecognition' in w ? 'Local browser dictation supported.' : 'Fallback text input active.',
+          : 'Blocked or unsupported.',
     },
     {
       id: 'crypto',
@@ -122,23 +243,7 @@ export function probeBridgeCapabilities(): BridgeCapability[] {
       id: 'haptics',
       label: 'Haptic Vibration',
       status: typeof nav.vibrate === 'function' ? 'ready' : 'unavailable',
-      detail: typeof nav.vibrate === 'function' ? 'Subtle tactile pulse on radial wheel & actions.' : 'Unsupported on this device/browser.',
-    },
-    {
-      id: 'wakelock',
-      label: 'Screen Wake Lock',
-      status: 'wakeLock' in nav ? 'ready' : 'unavailable',
-      detail: 'wakeLock' in nav ? 'Available for GymMane workouts & focus sprints.' : 'Unsupported on this browser.',
-    },
-    {
-      id: 'android_home',
-      label: 'Default Home Role & Launcher',
-      status: isHomeDefault ? 'ready' : hasNativeHomeBridge ? 'permission' : 'native_only',
-      detail: isHomeDefault
-        ? 'SHAMBO is currently set as your Android default home app.'
-        : hasNativeHomeBridge
-        ? 'Bridge active — tap Set as default home in Settings or Omarchy Menu.'
-        : 'Apply android-overrides/ files after npx cap add android to register HOME intent.',
+      detail: typeof nav.vibrate === 'function' ? 'Tactile pulse on radial wheel & actions.' : 'Unsupported on this device.',
     },
   ];
 }

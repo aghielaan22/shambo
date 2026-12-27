@@ -1,7 +1,18 @@
 import React, { useState } from 'react';
-import { BatteryCharging, Layers, Moon, Palette, Sliders, Wifi, Wrench, X } from 'lucide-react';
-import { Appearance, HomeWidget, TerminalPalette, WidgetLayoutState, WorkspaceData } from '../types';
+import { BatteryCharging, Layers, Moon, Palette, Plus, Sliders, Wifi, Wrench, X } from 'lucide-react';
+import {
+  Appearance,
+  EssayEntry,
+  GymData,
+  HomeWidget,
+  LumenData,
+  MoneyLedger,
+  TerminalPalette,
+  WidgetLayoutState,
+  WorkspaceData,
+} from '../types';
 import { glassCss } from '../lib/theme';
+import { OwlWidgetCard } from './HomeFaces';
 import { TerminalButton, TerminalCard } from './TerminalCard';
 import { LabelMusicCard } from './LabelMusicCard';
 
@@ -10,12 +21,19 @@ interface ControlDeckProps {
   palette: TerminalPalette;
   workspaces: WorkspaceData;
   widgets: WidgetLayoutState;
+  gym: GymData;
+  lumen: LumenData;
+  money?: MoneyLedger;
+  essays?: EssayEntry[];
+  unlocksToday?: number;
+  unlockGoal?: number;
   batteryText: string;
   networkText: string;
   onClose: () => void;
   onCommand: (cmd: string) => void;
   onActivateWorkspace: (id: string) => void;
   onMoveWidget: (widgetId: string, target: 'Home' | 'Deck') => void;
+  onRemoveWidget?: (widgetId: string) => void;
 }
 
 export const ControlDeck: React.FC<ControlDeckProps> = ({
@@ -23,12 +41,19 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
   palette,
   workspaces,
   widgets,
+  gym,
+  lumen,
+  money,
+  essays = [],
+  unlocksToday = 0,
+  unlockGoal = 40,
   batteryText,
   networkText,
   onClose,
   onCommand,
   onActivateWorkspace,
   onMoveWidget,
+  onRemoveWidget,
 }) => {
   const [batterySaver, setBatterySaver] = useState(false);
   const [quietMode, setQuietMode] = useState(false);
@@ -37,40 +62,57 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
   const deckWidgets = widgets.widgets.filter((w) => widgets.placements[w.id] === 'Deck');
 
   return (
-    <div className="relative z-10 mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 py-4 pb-12 sm:px-6">
+    <div className="shambo-safe-top relative z-10 mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-3.5 overflow-x-hidden px-3 py-3 pb-12 sm:px-6">
       <div
-        style={glassCss(palette, appearance, { minimumOpacity: 0.7 })}
-        className="flex items-center justify-between gap-3 px-4 py-3"
+        style={glassCss(palette, appearance, { minimumOpacity: 0.72 })}
+        className="flex w-full min-w-0 items-center justify-between gap-2 px-4 py-3"
       >
-        <h1 className="text-lg font-bold tracking-tight" style={{ color: palette.text }}>
-          Control Deck
-        </h1>
-        <TerminalButton palette={palette} variant="primary" onClick={onClose}>
-          <X size={14} />
-          Close
-        </TerminalButton>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <TerminalCard title="Device" appearance={appearance} palette={palette}>
-          <div className="text-xs" style={{ color: palette.secondary }}>
+        <div className="min-w-0">
+          <h1 className="truncate text-base font-bold tracking-tight sm:text-lg" style={{ color: palette.text }}>
+            Control Deck
+          </h1>
+          <div className="truncate font-mono text-[10px]" style={{ color: palette.muted }}>
             {batteryText} · {networkText}
           </div>
-          <div className="grid grid-cols-2 gap-2.5 pt-1">
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <TerminalButton
+            palette={palette}
+            onClick={() => {
+              onClose();
+              onCommand('widgets');
+            }}
+          >
+            <Plus size={13} />
+            <span className="hidden sm:inline">Widgets</span>
+          </TerminalButton>
+          <TerminalButton palette={palette} variant="primary" onClick={onClose}>
+            <X size={14} />
+            Close
+          </TerminalButton>
+        </div>
+      </div>
+
+      <div className="grid w-full min-w-0 gap-3.5 md:grid-cols-2">
+        <TerminalCard title="Device & quick toggles" appearance={appearance} palette={palette} className="min-w-0">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => onCommand('system')}
+              onClick={() => {
+                onClose();
+                onCommand('system');
+              }}
               style={{
                 borderColor: palette.line,
                 backgroundColor: `${palette.background}66`,
                 color: palette.text,
               }}
-              className="flex min-h-[60px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-xl border px-3 text-left text-xs font-medium hover:brightness-110"
+              className="flex min-h-[58px] min-w-0 cursor-pointer flex-col items-start justify-center gap-0.5 rounded-xl border px-3 text-left text-xs font-medium oma-hover"
             >
               <span className="flex items-center gap-1.5" style={{ color: palette.primary }}>
                 <Wifi size={14} /> Network
               </span>
-              <span className="opacity-75">{networkText}</span>
+              <span className="w-full truncate text-[11px] opacity-75">{networkText}</span>
             </button>
             <button
               type="button"
@@ -80,12 +122,12 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                 backgroundColor: batterySaver ? `${palette.primary}1F` : `${palette.background}66`,
                 color: palette.text,
               }}
-              className="flex min-h-[60px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-xl border px-3 text-left text-xs font-medium"
+              className="flex min-h-[58px] min-w-0 cursor-pointer flex-col items-start justify-center gap-0.5 rounded-xl border px-3 text-left text-xs font-medium"
             >
               <span className="flex items-center gap-1.5" style={{ color: palette.primary }}>
-                <BatteryCharging size={14} /> Battery saver
+                <BatteryCharging size={14} /> Saver
               </span>
-              <span className="opacity-75">{batterySaver ? 'On' : 'Off'}</span>
+              <span className="text-[11px] opacity-75">{batterySaver ? 'On' : 'Off'}</span>
             </button>
             <button
               type="button"
@@ -95,12 +137,12 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                 backgroundColor: quietMode ? `${palette.primary}1F` : `${palette.background}66`,
                 color: palette.text,
               }}
-              className="flex min-h-[60px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-xl border px-3 text-left text-xs font-medium"
+              className="flex min-h-[58px] min-w-0 cursor-pointer flex-col items-start justify-center gap-0.5 rounded-xl border px-3 text-left text-xs font-medium"
             >
               <span className="flex items-center gap-1.5" style={{ color: palette.primary }}>
-                <Moon size={14} /> Quiet focus
+                <Moon size={14} /> Quiet
               </span>
-              <span className="opacity-75">{quietMode ? 'On' : 'Off'}</span>
+              <span className="text-[11px] opacity-75">{quietMode ? 'On' : 'Off'}</span>
             </button>
             <button
               type="button"
@@ -113,21 +155,21 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                 backgroundColor: `${palette.background}66`,
                 color: palette.text,
               }}
-              className="flex min-h-[60px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-xl border px-3 text-left text-xs font-medium hover:brightness-110"
+              className="flex min-h-[58px] min-w-0 cursor-pointer flex-col items-start justify-center gap-0.5 rounded-xl border px-3 text-left text-xs font-medium oma-hover"
             >
               <span className="flex items-center gap-1.5" style={{ color: palette.primary }}>
-                <Palette size={14} /> Appearance
+                <Palette size={14} /> Glass
               </span>
-              <span className="opacity-75">Theme & glass</span>
+              <span className="w-full truncate text-[11px] opacity-75">Theme &amp; optics</span>
             </button>
           </div>
         </TerminalCard>
 
-        <TerminalCard title="Launcher actions" appearance={appearance} palette={palette}>
+        <TerminalCard title="Quick jumps" appearance={appearance} palette={palette} className="min-w-0">
           <div className="grid grid-cols-2 gap-2">
             {[
-              { label: 'System monitor', cmd: 'system', icon: Sliders },
-              { label: 'Focus timer', cmd: 'brief', icon: Moon },
+              { label: 'System info', cmd: 'system', icon: Sliders },
+              { label: 'Focus brief', cmd: 'brief', icon: Moon },
               { label: 'Tools', cmd: 'tools', icon: Wrench },
               { label: 'Settings', cmd: 'settings', icon: Layers },
             ].map((item) => {
@@ -136,13 +178,14 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                 <TerminalButton
                   key={item.cmd}
                   palette={palette}
+                  className="min-h-[46px] min-w-0 justify-start"
                   onClick={() => {
                     onClose();
                     onCommand(item.cmd);
                   }}
                 >
-                  <Icon size={14} />
-                  {item.label}
+                  <Icon size={14} className="shrink-0" />
+                  <span className="truncate">{item.label}</span>
                 </TerminalButton>
               );
             })}
@@ -151,7 +194,7 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
       </div>
 
       {workspaces.spaces.length > 0 && (
-        <TerminalCard title="Workspaces" appearance={appearance} palette={palette}>
+        <TerminalCard title="Workspaces" appearance={appearance} palette={palette} className="min-w-0">
           <div className="flex flex-wrap gap-2">
             {workspaces.spaces.map((ws) => {
               const active = ws.id === workspaces.activeId;
@@ -171,31 +214,63 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
       )}
 
       <TerminalCard
-        title="Live widgets"
+        title={`Deck widgets · ${deckWidgets.length}`}
         appearance={appearance}
         palette={palette}
+        className="min-w-0"
         action={
-          deckWidgets.length > 0 && (
+          deckWidgets.length > 0 ? (
             <button
               type="button"
               onClick={() => setEditing((v) => !v)}
               className="cursor-pointer text-xs font-semibold"
               style={{ color: palette.secondary }}
             >
-              {editing ? 'Done' : 'Edit widgets'}
+              {editing ? 'Done' : 'Arrange'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onCommand('widgets');
+              }}
+              className="cursor-pointer text-xs font-semibold"
+              style={{ color: palette.primary }}
+            >
+              + Add widget
             </button>
           )
         }
       >
         {deckWidgets.length === 0 ? (
-          <div className="text-xs" style={{ color: palette.muted }}>
-            No widgets placed in Control Deck yet. Move one from Home in Edit Home mode.
+          <div className="text-xs leading-relaxed" style={{ color: palette.muted }}>
+            No widgets placed in Control Deck yet. Open <strong>Widgets Store</strong> and tap <strong>+ Deck</strong> on Outlook, Gemini, Maps, or any .owl widget.
           </div>
         ) : (
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid min-w-0 gap-3 md:grid-cols-2">
             {deckWidgets.map((w: HomeWidget) => (
-              <div key={w.id} className="flex flex-col gap-2">
-                {w.kind === 'label' ? (
+              <div key={w.id} className="flex min-w-0 flex-col gap-2">
+                {w.kind === 'owl' ? (
+                  <OwlWidgetCard
+                    spec={w.owlSpec}
+                    appearance={appearance}
+                    palette={palette}
+                    gym={gym}
+                    lumen={lumen}
+                    workspaces={workspaces}
+                    money={money}
+                    essays={essays}
+                    unlocksToday={unlocksToday}
+                    unlockGoal={unlockGoal}
+                    batteryText={batteryText}
+                    networkText={networkText}
+                    onCommand={(cmd) => {
+                      onClose();
+                      onCommand(cmd);
+                    }}
+                  />
+                ) : w.kind === 'label' ? (
                   <LabelMusicCard appearance={appearance} palette={palette} styleConfig={w.style} />
                 ) : (
                   <div
@@ -206,16 +281,21 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                       {w.label}
                     </div>
                     <div className="mt-1 text-xs" style={{ color: palette.muted }}>
-                      {w.kind === 'pet'
-                        ? 'Open Unlock Pet to interact with your companion.'
-                        : 'Pinned card'}
+                      {w.kind === 'pet' ? 'Unlock Pet companion' : 'Pinned card'}
                     </div>
                   </div>
                 )}
                 {editing && (
-                  <TerminalButton palette={palette} onClick={() => onMoveWidget(w.id, 'Home')}>
-                    Move to Home
-                  </TerminalButton>
+                  <div className="flex flex-wrap gap-2">
+                    <TerminalButton palette={palette} onClick={() => onMoveWidget(w.id, 'Home')}>
+                      Move to Home
+                    </TerminalButton>
+                    {onRemoveWidget && (
+                      <TerminalButton palette={palette} variant="danger" onClick={() => onRemoveWidget(w.id)}>
+                        Remove
+                      </TerminalButton>
+                    )}
+                  </div>
                 )}
               </div>
             ))}

@@ -182,7 +182,6 @@ export function downloadMatchedWallpaperPng(palette: TerminalPalette, themeKey: 
 
 export const BackdropCanvas: React.FC<BackdropCanvasProps> = ({ appearance, palette }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const layerRef = useRef<HTMLDivElement | null>(null);
 
   const activeArt = appearance.backdrop === BackdropStyle.ART ? findArtWallpaper(appearance.artWallpaperId) : null;
   const artCrop = activeArt?.cropScale ?? 1;
@@ -195,44 +194,13 @@ export const BackdropCanvas: React.FC<BackdropCanvasProps> = ({ appearance, pale
     renderBackdropToCanvas(canvas, appearance.backdrop, palette, 960, 720);
   }, [appearance.backdrop, appearance.backdropImage, palette]);
 
-  useEffect(() => {
-    const el = layerRef.current;
-    if (!el) return;
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (!appearance.tiltParallax || prefersReduced) {
-      el.style.transform = artCrop > 1 || appearance.backdropZoom > 0 ? `scale(${artCrop + appearance.backdropZoom * 0.35})` : '';
-      return;
-    }
-    const zoomScale = artCrop * 1.05 + appearance.backdropZoom * 0.35;
-    const onMove = (e: PointerEvent) => {
-      const nx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
-      const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
-      el.style.transform = `translate3d(${(-nx * 10).toFixed(1)}px, ${(-ny * 10).toFixed(1)}px, 0) scale(${zoomScale})`;
-    };
-    const onOrient = (e: DeviceOrientationEvent) => {
-      if (typeof e.gamma !== 'number' || typeof e.beta !== 'number') return;
-      const nx = Math.max(-1, Math.min(1, e.gamma / 30));
-      const ny = Math.max(-1, Math.min(1, (e.beta - 40) / 30));
-      el.style.transform = `translate3d(${(-nx * 12).toFixed(1)}px, ${(-ny * 12).toFixed(1)}px, 0) scale(${zoomScale})`;
-    };
-    window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('deviceorientation', onOrient, { passive: true });
-    return () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('deviceorientation', onOrient);
-    };
-  }, [appearance.backdropZoom, appearance.tiltParallax, artCrop]);
-
-  const zoomScale = (appearance.tiltParallax ? 1.05 : 1) * artCrop + appearance.backdropZoom * 0.35;
+  const zoomScale = artCrop + appearance.backdropZoom * 0.35;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
       <div
-        ref={layerRef}
-        className="h-full w-full transition-transform duration-300 ease-out will-change-transform"
-        style={{ transform: `scale(${zoomScale})` }}
+        className="h-full w-full"
+        style={zoomScale > 1.001 ? { transform: `scale(${zoomScale})` } : undefined}
       >
         {activeArt ? (
           <img
