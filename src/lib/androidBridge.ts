@@ -7,6 +7,62 @@ export interface BridgeCapability {
   detail: string;
 }
 
+interface ShamboAndroidNativeBridge {
+  isAvailable?: () => boolean;
+  isDefaultLauncher?: () => boolean;
+  requestDefaultLauncher?: () => string;
+  openHomeSettings?: () => void;
+}
+
+function getNativeBridge(): ShamboAndroidNativeBridge | null {
+  if (typeof window === 'undefined') return null;
+  const candidate = (window as unknown as { ShamboAndroid?: ShamboAndroidNativeBridge }).ShamboAndroid;
+  return candidate && typeof candidate === 'object' ? candidate : null;
+}
+
+export function isNativeLauncherBridgeAvailable(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge) return false;
+  try {
+    return typeof bridge.isAvailable === 'function' ? Boolean(bridge.isAvailable()) : true;
+  } catch {
+    return false;
+  }
+}
+
+export function isDefaultHomeLauncher(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.isDefaultLauncher !== 'function') return false;
+  try {
+    return Boolean(bridge.isDefaultLauncher());
+  } catch {
+    return false;
+  }
+}
+
+export function requestDefaultHomeLauncher(): 'already_default' | 'prompted' | 'settings' | 'unavailable' {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.requestDefaultLauncher !== 'function') return 'unavailable';
+  try {
+    const result = bridge.requestDefaultLauncher();
+    if (result === 'already_default' || result === 'prompted' || result === 'settings') return result;
+    return 'settings';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+export function openHomeAppSettings(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.openHomeSettings !== 'function') return false;
+  try {
+    bridge.openHomeSettings();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function probeBridgeCapabilities(): BridgeCapability[] {
   const w = typeof window !== 'undefined' ? (window as unknown as Record<string, unknown>) : {};
   const nav = typeof navigator !== 'undefined' ? (navigator as unknown as Record<string, unknown>) : {};
@@ -17,6 +73,8 @@ export function probeBridgeCapabilities(): BridgeCapability[] {
 
   const notifPerm =
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+  const hasNativeHomeBridge = isNativeLauncherBridgeAvailable();
+  const isHomeDefault = hasNativeHomeBridge && isDefaultHomeLauncher();
 
   return [
     {
@@ -74,9 +132,13 @@ export function probeBridgeCapabilities(): BridgeCapability[] {
     },
     {
       id: 'android_home',
-      label: 'Default Home Role & Accessibility',
-      status: 'native_only',
-      detail: 'Requires wrapping this PWA in Capacitor/Android APK with Intent.CATEGORY_HOME.',
+      label: 'Default Home Role & Launcher',
+      status: isHomeDefault ? 'ready' : hasNativeHomeBridge ? 'permission' : 'native_only',
+      detail: isHomeDefault
+        ? 'SHAMBO is currently set as your Android default home app.'
+        : hasNativeHomeBridge
+        ? 'Bridge active — tap Set as default home in Settings or Omarchy Menu.'
+        : 'Apply android-overrides/ files after npx cap add android to register HOME intent.',
     },
   ];
 }

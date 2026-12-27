@@ -8,6 +8,7 @@ import {
   Command,
   Dumbbell,
   FolderOpen,
+  Home,
   Image as ImageIcon,
   LayoutGrid,
   Mic,
@@ -19,6 +20,11 @@ import {
   X,
 } from 'lucide-react';
 import { HomeFace, LauncherPanel, TerminalPalette, ThemeProfile } from '../types';
+import {
+  isDefaultHomeLauncher,
+  isNativeLauncherBridgeAvailable,
+  requestDefaultHomeLauncher,
+} from '../lib/androidBridge';
 import { HOME_FACE_META, THEME_PROFILES } from '../lib/theme';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -222,7 +228,21 @@ export const OmarchyMenuModal: React.FC<OmarchyMenuModalProps> = ({
   onCycleFace,
   onNextTheme,
 }) => {
+  const showSetHome = isNativeLauncherBridgeAvailable() && !isDefaultHomeLauncher();
   const entries = [
+    ...(showSetHome
+      ? [
+          {
+            icon: Home,
+            label: 'Set as default home app',
+            hint: 'Android',
+            run: () => {
+              requestDefaultHomeLauncher();
+              onClose();
+            },
+          },
+        ]
+      : []),
     { icon: Command, label: 'Apps & Commands', hint: 'Ctrl+K', run: () => onCommand('apps') },
     { icon: Bell, label: 'Notification Inbox', hint: 'Alt+I', run: () => onCommand('inbox') },
     { icon: CircleDot, label: 'One-Thumb Radial Wheel', hint: 'Alt+W', run: onOpenWheel },

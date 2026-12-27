@@ -219,57 +219,164 @@ export function getCapacitorConfigJson(): string {
 }
 
 export function getAndroidHomeManifestSnippet(): string {
-  return `<!-- Merge into android/app/src/main/AndroidManifest.xml -->
-<!-- Required for real installed-app index on Android 11+ -->
-<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  return `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-<activity
-    android:name=".MainActivity"
-    android:launchMode="singleTask"
-    android:clearTaskOnLaunch="true"
-    android:stateNotNeeded="true"
-    android:exported="true"
-    android:windowSoftInputMode="adjustResize">
-    <intent-filter>
-        <action android:name="android.intent.action.MAIN" />
-        <category android:name="android.intent.category.LAUNCHER" />
-        <category android:name="android.intent.category.HOME" />
-        <category android:name="android.intent.category.DEFAULT" />
-    </intent-filter>
-</activity>
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-<!-- Optional: Real notification inbox mirror -->
-<service
-    android:name=".ShamboNotificationListener"
-    android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
-    android:exported="true">
-    <intent-filter>
-        <action android:name="android.service.notification.NotificationListenerService" />
-    </intent-filter>
-</service>`;
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
+            android:label="@string/title_activity_main"
+            android:theme="@style/AppTheme.NoActionBarLaunch"
+            android:launchMode="singleTask"
+            android:clearTaskOnLaunch="true"
+            android:stateNotNeeded="true"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
+        </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="\${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+    </application>
+</manifest>`;
 }
 
 export function getAndroidMainActivitySnippet(): string {
   return `package com.aghielaan22.shambo;
 
+import android.app.role.RoleManager;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.WindowCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private static final int REQUEST_CODE_ROLE_HOME = 4107;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // Enable edge-to-edge full-screen canvas behind system bars
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            WebView webView = getBridge().getWebView();
+            webView.addJavascriptInterface(new ShamboHomeBridge(), "ShamboAndroid");
+        }
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() != null && getBridge().getWebView().canGoBack()) {
+                    getBridge().getWebView().goBack();
+                }
+            }
+        });
     }
 
-    @Override
-    public void onBackPressed() {
-        // Prevent pressing Back on the home screen from closing the launcher
-        if (getBridge() != null && getBridge().getWebView().canGoBack()) {
-            getBridge().getWebView().goBack();
+    private boolean checkIsDefaultLauncher() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            RoleManager roleManager = getSystemService(RoleManager.class);
+            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                return roleManager.isRoleHeld(RoleManager.ROLE_HOME);
+            }
+        }
+        Intent intent = new Intent(Intent.ACTION_MAIN);
+        intent.addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo info = getPackageManager().resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY);
+        return info != null && info.activityInfo != null && getPackageName().equals(info.activityInfo.packageName);
+    }
+
+    private void launchHomeSettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_HOME_SETTINGS);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception ignored) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_SETTINGS);
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(fallback);
+            } catch (Exception ignoredAgain) {
+                // No settings handler available
+            }
+        }
+    }
+
+    private final class ShamboHomeBridge {
+        @JavascriptInterface
+        public boolean isAvailable() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean isDefaultLauncher() {
+            return checkIsDefaultLauncher();
+        }
+
+        @JavascriptInterface
+        public String requestDefaultLauncher() {
+            if (checkIsDefaultLauncher()) {
+                return "already_default";
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                RoleManager roleManager = getSystemService(RoleManager.class);
+                if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                    runOnUiThread(() -> {
+                        try {
+                            Intent roleIntent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME);
+                            startActivityForResult(roleIntent, REQUEST_CODE_ROLE_HOME);
+                        } catch (Exception e) {
+                            launchHomeSettings();
+                        }
+                    });
+                    return "prompted";
+                }
+            }
+            runOnUiThread(MainActivity.this::launchHomeSettings);
+            return "settings";
+        }
+
+        @JavascriptInterface
+        public void openHomeSettings() {
+            runOnUiThread(MainActivity.this::launchHomeSettings);
         }
     }
 }
@@ -294,11 +401,20 @@ if [ ! -d "android" ]; then
 fi
 
 npx cap sync android
+
+# Apply Default Home Launcher overrides automatically if present
+if [ -f "android-overrides/AndroidManifest.xml" ]; then
+  cp android-overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+fi
+if [ -f "android-overrides/MainActivity.java" ]; then
+  mkdir -p android/app/src/main/java/com/aghielaan22/shambo
+  cp android-overrides/MainActivity.java android/app/src/main/java/com/aghielaan22/shambo/MainActivity.java
+fi
+
 echo "Next steps:"
 echo "  1. Set versionCode = 8 and versionName = \"1.0.0\" in android/app/build.gradle(.kts)"
-echo "  2. Merge AndroidManifest-home-role.xml into android/app/src/main/AndroidManifest.xml"
-echo "  3. Drop MainActivity.java into android/app/src/main/java/com/aghielaan22/shambo/"
-echo "  4. Run: npx cap open android  (then Build -> Generate Signed Bundle / APK)"
+echo "  2. Run: npx cap open android  (then press Play or Build -> Signed Bundle / APK)"
+echo "  3. In SHAMBO on your phone, tap Set as default home (or Settings -> Default apps -> Home app)"
 `;
 }
 

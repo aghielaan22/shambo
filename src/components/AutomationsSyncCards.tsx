@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Download, Laptop, Play, Plus, RefreshCw, Smartphone, Trash2, Zap } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Download, Home, Laptop, Play, Plus, RefreshCw, Smartphone, Trash2, Zap } from 'lucide-react';
 import {
   Appearance,
   AutomationRule,
@@ -7,6 +7,12 @@ import {
   SyncedDevice,
   TerminalPalette,
 } from '../types';
+import {
+  isDefaultHomeLauncher,
+  isNativeLauncherBridgeAvailable,
+  openHomeAppSettings,
+  requestDefaultHomeLauncher,
+} from '../lib/androidBridge';
 import {
   downloadTextFile,
   getAndroidBuildScript,
@@ -249,24 +255,107 @@ export const AndroidPackagingCard: React.FC<{
   palette: TerminalPalette;
   onNotice: (msg: string) => void;
 }> = ({ appearance, palette, onNotice }) => {
+  const [bridgeAvailable, setBridgeAvailable] = useState(() => isNativeLauncherBridgeAvailable());
+  const [defaultHome, setDefaultHome] = useState(() => isDefaultHomeLauncher());
+
+  useEffect(() => {
+    const refresh = () => {
+      const avail = isNativeLauncherBridgeAvailable();
+      setBridgeAvailable(avail);
+      setDefaultHome(avail && isDefaultHomeLauncher());
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
+
+  const handleSetDefaultHome = () => {
+    if (!bridgeAvailable) {
+      onNotice('Install the APK with android-overrides/AndroidManifest.xml and MainActivity.java applied, then tap here.');
+      return;
+    }
+    const result = requestDefaultHomeLauncher();
+    if (result === 'already_default') {
+      setDefaultHome(true);
+      onNotice('SHAMBO is already your default home app.');
+    } else if (result === 'prompted') {
+      onNotice('Confirm SHAMBO in the Android default home dialog.');
+    } else if (result === 'settings') {
+      onNotice('Select SHAMBO inside Android Home app settings.');
+    } else {
+      onNotice('Could not open default home selector. Open Settings → Apps → Default apps → Home app.');
+    }
+  };
+
+  const handleOpenHomeSettings = () => {
+    if (!openHomeAppSettings()) {
+      onNotice('Available inside the Android APK build after applying android-overrides/MainActivity.java.');
+    }
+  };
+
   const steps = [
     { label: '01. Web build & offline service worker', status: 'Ready' },
-    { label: '02. Home-role manifest & package index', status: 'Download below' },
-    { label: '03. Edge-to-edge MainActivity back guard', status: 'Download below' },
-    { label: '04. Sign APK & set Default Home app', status: 'Android Studio' },
+    { label: '02. Full AndroidManifest.xml (HOME + DEFAULT)', status: 'android-overrides/' },
+    { label: '03. MainActivity.java (RoleManager bridge)', status: 'android-overrides/' },
+    { label: '04. Set as default home app on phone', status: defaultHome ? 'Active' : bridgeAvailable ? 'Tap below' : 'After APK' },
   ];
 
+  const statusLabel = defaultHome ? 'DEFAULT HOME' : bridgeAvailable ? 'NOT DEFAULT' : 'APK REQUIRED';
+  const statusColor = defaultHome ? palette.primary : bridgeAvailable ? '#F7C670' : palette.muted;
+
   return (
-    <TerminalCard title="Android launcher packaging blueprints" appearance={appearance} palette={palette} className="md:col-span-2">
-      <p className="text-xs leading-relaxed" style={{ color: palette.muted }}>
-        Download everything needed to wrap this exact SHAMBO build into a signed Android APK that claims the Default Home role, lists installed apps, prevents accidental Back-exit, and mirrors live notifications.
-      </p>
+    <TerminalCard title="Android default home launcher" appearance={appearance} palette={palette} className="md:col-span-2">
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 border p-3.5"
+        style={{
+          borderColor: defaultHome ? palette.primary : palette.line,
+          backgroundColor: `${palette.background}70`,
+        }}
+      >
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2 font-mono text-xs font-bold" style={{ color: palette.text }}>
+            <Home size={14} style={{ color: statusColor }} />
+            <span>Main launcher role</span>
+            <span
+              className="border px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider"
+              style={{ borderColor: statusColor, color: statusColor }}
+            >
+              {statusLabel}
+            </span>
+          </div>
+          <p className="text-[11px] leading-snug" style={{ color: palette.muted }}>
+            {defaultHome
+              ? 'SHAMBO is active as your default Android home screen.'
+              : bridgeAvailable
+              ? 'Tap Set as default home to register SHAMBO as your main launcher.'
+              : 'Copy android-overrides/AndroidManifest.xml and MainActivity.java into android/app/src/main/ so SHAMBO appears in Android Default Home app settings.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <TerminalButton palette={palette} onClick={handleSetDefaultHome}>
+            <Home size={13} />
+            {defaultHome ? 'Default active' : 'Set as default home'}
+          </TerminalButton>
+          {bridgeAvailable && (
+            <TerminalButton palette={palette} onClick={handleOpenHomeSettings}>
+              <Smartphone size={13} />
+              Home app settings
+            </TerminalButton>
+          )}
+        </div>
+      </div>
 
       <div className="grid gap-1.5 border-y py-3 text-xs sm:grid-cols-2" style={{ borderColor: palette.line }}>
         {steps.map((s) => (
           <div key={s.label} className="flex items-center justify-between gap-2">
             <span style={{ color: palette.text }}>{s.label}</span>
-            <span className="shrink-0 text-[11px]" style={{ color: s.status === 'Ready' ? palette.primary : palette.muted }}>
+            <span
+              className="shrink-0 text-[11px]"
+              style={{ color: s.status === 'Ready' || s.status === 'Active' ? palette.primary : palette.muted }}
+            >
               {s.status}
             </span>
           </div>
@@ -287,18 +376,18 @@ export const AndroidPackagingCard: React.FC<{
         <TerminalButton
           palette={palette}
           onClick={() => {
-            downloadTextFile(getAndroidHomeManifestSnippet(), 'AndroidManifest-home-role.xml', 'application/xml');
-            onNotice('Downloaded AndroidManifest home-role snippet.');
+            downloadTextFile(getAndroidHomeManifestSnippet(), 'AndroidManifest.xml', 'application/xml');
+            onNotice('Downloaded drop-in AndroidManifest.xml with HOME + DEFAULT categories.');
           }}
         >
           <Download size={13} />
-          AndroidManifest-home-role.xml
+          AndroidManifest.xml
         </TerminalButton>
         <TerminalButton
           palette={palette}
           onClick={() => {
             downloadTextFile(getAndroidMainActivitySnippet(), 'MainActivity.java', 'text/plain');
-            onNotice('Downloaded MainActivity.java bridge snippet.');
+            onNotice('Downloaded MainActivity.java with RoleManager default-home bridge.');
           }}
         >
           <Download size={13} />
