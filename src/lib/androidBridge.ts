@@ -63,6 +63,9 @@ interface ShamboAndroidNativeBridge {
   requestNotificationPermission?: () => void;
   openNotificationSettings?: () => void;
   openNetworkSettings?: () => void;
+  isLockServiceEnabled?: () => boolean;
+  openAccessibilitySettings?: () => void;
+  lockScreen?: () => string;
   shareText?: (title: string, text: string, url: string) => boolean;
   consumePendingSharedText?: () => string;
   openExternalUrl?: (url: string) => boolean;
@@ -199,6 +202,39 @@ export function openNativeNetworkSettings(): boolean {
   }
 }
 
+export function isNativeLockServiceEnabled(): boolean | null {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.isLockServiceEnabled !== 'function') return null;
+  try {
+    return Boolean(bridge.isLockServiceEnabled());
+  } catch {
+    return null;
+  }
+}
+
+export function openNativeAccessibilitySettings(): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.openAccessibilitySettings !== 'function') return false;
+  try {
+    bridge.openAccessibilitySettings();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function lockNativeScreen(): 'locked' | 'needs_permission' | 'unsupported' | 'unavailable' {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.lockScreen !== 'function') return 'unavailable';
+  try {
+    const res = bridge.lockScreen();
+    if (res === 'locked' || res === 'needs_permission' || res === 'unsupported') return res;
+    return 'needs_permission';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 export function consumePendingSharedText(): string {
   const bridge = getNativeBridge();
   if (!bridge || typeof bridge.consumePendingSharedText !== 'function') return '';
@@ -268,16 +304,29 @@ export function getNativeIconPacks(): NativeIconPack[] {
   }
 }
 
+const nativeIconCache = new Map<string, string>();
+
 export function getNativeAppIcon(packageName: string, iconPack = ''): string {
+  if (!packageName) return '';
+  const cacheKey = `${iconPack}::${packageName}`;
+  const cached = nativeIconCache.get(cacheKey);
+  if (cached !== undefined) return cached;
   const bridge = getNativeBridge();
-  if (!bridge || !packageName) return '';
+  if (!bridge) return '';
   try {
     if (iconPack && typeof bridge.getAppIconFromPack === 'function') {
       const packed = bridge.getAppIconFromPack(iconPack, packageName);
-      if (packed) return packed;
+      if (packed) {
+        if (nativeIconCache.size > 300) nativeIconCache.clear();
+        nativeIconCache.set(cacheKey, packed);
+        return packed;
+      }
     }
     if (typeof bridge.getAppIcon === 'function') {
-      return bridge.getAppIcon(packageName) || '';
+      const icon = bridge.getAppIcon(packageName) || '';
+      if (nativeIconCache.size > 300) nativeIconCache.clear();
+      nativeIconCache.set(cacheKey, icon);
+      return icon;
     }
   } catch {
     return '';

@@ -47,7 +47,7 @@ interface AppIconProps {
   alt?: string;
 }
 
-const ICON_MAP: Record<string, React.ComponentType<{ size?: number; className?: string }>> = {
+const ICON_MAP: Record<string, React.ComponentType<{ size?: number; className?: string; style?: React.CSSProperties }>> = {
   camera: Camera,
   wallet: Wallet,
   split: Split,
@@ -83,7 +83,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ size?: number; className?: 
   'hard-drive': HardDrive,
 };
 
-export const AppIcon: React.FC<AppIconProps> = ({
+const AppIconInner: React.FC<AppIconProps> = ({
   iconKey,
   accent = '#aafa82',
   size = 20,
@@ -94,18 +94,14 @@ export const AppIcon: React.FC<AppIconProps> = ({
   alt = '',
 }) => {
   const Icon = ICON_MAP[iconKey] ?? Layers;
-  const effectiveMode =
-    tintMode ??
-    ((typeof document !== 'undefined'
-      ? (document.documentElement.dataset.iconTint as IconTintMode | undefined)
-      : undefined) || IconTintMode.ORIGINAL);
+  const effectiveMode = tintMode ?? IconTintMode.ORIGINAL;
 
   const primary = palette?.primary ?? 'var(--shambo-primary, #7AA2F7)';
   const line = palette?.line ?? 'var(--shambo-line, #3B4261)';
   const panel = palette?.panel ?? 'var(--shambo-panel, #24283B)';
 
   const boxSizeCss = `calc(${size + 16}px * var(--shambo-icon-scale, 1))`;
-  const scaledIconPx = Math.round(size * (typeof document !== 'undefined' ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--shambo-icon-scale')) || 1 : 1));
+  const iconSizeCss = `calc(${size}px * var(--shambo-icon-scale, 1))`;
 
   if (iconUrl) {
     const imgFilter =
@@ -122,9 +118,8 @@ export const AppIcon: React.FC<AppIconProps> = ({
         ? {
             width: boxSizeCss,
             height: boxSizeCss,
-            backgroundColor: `color-mix(in srgb, ${panel} 55%, transparent)`,
+            backgroundColor: `color-mix(in srgb, ${panel} 68%, transparent)`,
             borderColor: `color-mix(in srgb, ${primary} 34%, ${line})`,
-            backdropFilter: 'blur(8px)',
             padding: 3,
           }
         : effectiveMode === IconTintMode.OUTLINE
@@ -144,7 +139,7 @@ export const AppIcon: React.FC<AppIconProps> = ({
 
     return (
       <span
-        className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-xl transition-colors ${
+        className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-xl ${
           effectiveMode === IconTintMode.ORIGINAL ? '' : 'border'
         } ${className}`}
         style={frameStyle}
@@ -155,6 +150,7 @@ export const AppIcon: React.FC<AppIconProps> = ({
           className="h-full w-full rounded-[10px] object-contain"
           style={imgFilter ? { filter: imgFilter } : undefined}
           loading="lazy"
+          decoding="async"
           draggable={false}
         />
       </span>
@@ -174,10 +170,9 @@ export const AppIcon: React.FC<AppIconProps> = ({
     style = {
       width: boxSizeCss,
       height: boxSizeCss,
-      backgroundColor: `color-mix(in srgb, ${panel} 62%, ${accent} 18%)`,
+      backgroundColor: `color-mix(in srgb, ${panel} 72%, ${accent} 18%)`,
       borderColor: `color-mix(in srgb, ${primary} 30%, ${line})`,
       color: palette?.text ?? 'var(--shambo-text, #C0CAF5)',
-      backdropFilter: 'blur(8px)',
     };
   } else if (effectiveMode === IconTintMode.OUTLINE) {
     style = {
@@ -199,10 +194,12 @@ export const AppIcon: React.FC<AppIconProps> = ({
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-xl border transition-colors ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-xl border ${className}`}
       style={style}
     >
-      <Icon size={scaledIconPx} />
+      <Icon style={{ width: iconSizeCss, height: iconSizeCss }} />
     </span>
   );
 };
+
+export const AppIcon = React.memo(AppIconInner);

@@ -56,6 +56,8 @@ import {
   hasNativeMicPermission,
   isNativeLauncherBridgeAvailable,
   launchNativeApp,
+  lockNativeScreen,
+  openNativeAccessibilitySettings,
   requestNativeMicPermission,
   triggerHaptic,
 } from './lib/androidBridge';
@@ -137,6 +139,7 @@ import { OmaracleOrb } from './components/OmaracleOrb';
 import { NotificationInbox } from './components/NotificationInbox';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { RadialThumbWheel } from './components/RadialThumbWheel';
+import { ScrollToTopFab } from './components/ScrollToTopFab';
 import { BillSplitScreen, CalculatorScreen, MoneyScreen, ToolsScreen } from './components/features/MoneyScreens';
 import { BigBrotherLumenScreen } from './components/features/BigBrotherLumenScreen';
 import {
@@ -198,6 +201,7 @@ export function App() {
   const [omaracleOpen, setOmaracleOpen] = useState(false);
   const [wheelOpen, setWheelOpen] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const lastHomeTapRef = useRef<{ t: number; x: number; y: number } | null>(null);
   const lastAutoRuleRef = useRef<string | null>(null);
   const [phoneApps, setPhoneApps] = useState<LauncherApp[]>(() => EXTERNAL_PREVIEW_APPS);
   const [usingNativeApps, setUsingNativeApps] = useState(false);
@@ -1206,6 +1210,57 @@ export function App() {
       flashNotice(`Opened ${app.label}.`);
     },
     [flashNotice, runCommand]
+  );
+
+  const handleOpenAppOptions = useCallback((app: LauncherApp) => {
+    setAppOptions(app);
+  }, []);
+
+  const handleOpenFolders = useCallback(() => {
+    setFolderModal({});
+  }, []);
+
+  const handleRefreshApps = useCallback(() => {
+    refreshPhoneApps(false);
+  }, [refreshPhoneApps]);
+
+  const runGestureAction = useCallback(
+    (action: GestureAction) => {
+      switch (action) {
+        case GestureAction.NONE:
+          return;
+        case GestureAction.LOCK_SCREEN: {
+          triggerHaptic(14);
+          const result = lockNativeScreen();
+          if (result === 'needs_permission') {
+            flashNotice('Turn on “SHAMBO Screen Lock” in Accessibility settings to enable double-tap screen off.');
+            openNativeAccessibilitySettings();
+          } else if (result === 'unsupported') {
+            flashNotice('Double-tap screen lock requires Android 9 or newer.');
+          } else if (result === 'unavailable') {
+            flashNotice('Update Android APK (ShamboLockService) to turn off screen on double-tap.');
+          }
+          return;
+        }
+        case GestureAction.SEARCH:
+          setOverlay(LauncherOverlay.PALETTE);
+          return;
+        case GestureAction.APPS:
+          setFeaturePage(null);
+          setPanel(LauncherPanel.APPS);
+          return;
+        case GestureAction.DECK:
+          setOverlay(LauncherOverlay.DECK);
+          return;
+        case GestureAction.CONSOLE:
+          setOverlay(LauncherOverlay.CONSOLE);
+          return;
+        case GestureAction.NOTIFICATIONS:
+          setFeaturePage({ type: 'inbox' });
+          return;
+      }
+    },
+    [flashNotice]
   );
 
   const startVoicePrompt = () => {
@@ -2331,10 +2386,36 @@ export function App() {
             const dy = t.clientY - touchStartRef.current.y;
             touchStartRef.current = null;
             if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+              lastHomeTapRef.current = null;
               triggerHaptic(8);
               if (dx < 0 && activeHomePage < pageCount - 1) setActiveHomePage((p) => p + 1);
               else if (dx > 0 && activeHomePage > 0) setActiveHomePage((p) => p - 1);
+              return;
             }
+            // Detect clean double-tap on non-interactive Home background
+            if (Math.abs(dx) < 16 && Math.abs(dy) < 16) {
+              const target = e.target as HTMLElement | null;
+              if (target?.closest('button, a, input, textarea, select, [role="button"], label')) {
+                lastHomeTapRef.current = null;
+                return;
+              }
+              const now = Date.now();
+              const prev = lastHomeTapRef.current;
+              if (prev && now - prev.t < 320 && Math.abs(t.clientX - prev.x) < 28 && Math.abs(t.clientY - prev.y) < 28) {
+                lastHomeTapRef.current = null;
+                runGestureAction(store.gestures.doubleTapHome);
+              } else {
+                lastHomeTapRef.current = { t: now, x: t.clientX, y: t.clientY };
+              }
+            } else {
+              lastHomeTapRef.current = null;
+            }
+          }}
+          onDoubleClick={(e) => {
+            if (featurePage || panel !== LauncherPanel.HOME) return;
+            const target = e.target as HTMLElement | null;
+            if (target?.closest('button, a, input, textarea, select, [role="button"], label')) return;
+            runGestureAction(store.gestures.doubleTapHome);
           }}
         >
           {featurePage ? (
@@ -2920,10 +3001,10 @@ export function App() {
               apps={phoneApps}
               query={appQuery}
               onQueryChange={setAppQuery}
-              onRefresh={() => refreshPhoneApps(false)}
+              onRefresh={handleRefreshApps}
               onLaunch={launchApp}
-              onAppOptions={(app) => setAppOptions(app)}
-              onOpenFolders={() => setFolderModal({})}
+              onAppOptions={handleOpenAppOptions}
+              onOpenFolders={handleOpenFolders}
               notice={
                 usingNativeApps
                   ? `Showing ${phoneApps.length} installed phone apps.`
@@ -3296,6 +3377,8 @@ export function App() {
           <Mic size={18} />
         </button>
       )}
+
+      <ScrollToTopFab palette={palette} hidden={Boolean(overlay || wheelOpen || omaracleOpen)} />
 
       <OfflineIndicator palette={palette} />
     </div>

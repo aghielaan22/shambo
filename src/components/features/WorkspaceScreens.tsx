@@ -16,7 +16,12 @@ import {
   Workspace,
   WorkspaceData,
 } from '../../types';
-import { probeBridgeCapabilities } from '../../lib/androidBridge';
+import {
+  isNativeLauncherBridgeAvailable,
+  isNativeLockServiceEnabled,
+  openNativeAccessibilitySettings,
+  probeBridgeCapabilities,
+} from '../../lib/androidBridge';
 import { canRunCommand } from '../../lib/commands';
 import { GESTURE_ACTION_LABELS } from '../../lib/theme';
 import { todayIsoDate } from '../../lib/money';
@@ -922,6 +927,33 @@ export const SettingsScreen: React.FC<{
             </select>
           </label>
         ))}
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[11px]"
+          style={{ borderColor: palette.line, backgroundColor: `${palette.background}66`, color: palette.muted }}
+        >
+          <span>
+            Double-tap screen lock:{' '}
+            <strong style={{ color: isNativeLockServiceEnabled() ? palette.primary : palette.text }}>
+              {isNativeLockServiceEnabled()
+                ? 'Active'
+                : isNativeLauncherBridgeAvailable()
+                ? 'Needs Accessibility permission'
+                : 'Android APK required'}
+            </strong>
+          </span>
+          {isNativeLauncherBridgeAvailable() && !isNativeLockServiceEnabled() && (
+            <TerminalButton
+              palette={palette}
+              onClick={() => {
+                if (!openNativeAccessibilitySettings()) {
+                  onNotice('Update MainActivity.java & ShamboLockService from android-overrides/.');
+                }
+              }}
+            >
+              Enable lock
+            </TerminalButton>
+          )}
+        </div>
       </TerminalCard>
 
       <TerminalCard title="One-thumb radial wheel slots" appearance={appearance} palette={palette}>

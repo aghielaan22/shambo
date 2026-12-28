@@ -188,6 +188,18 @@ input[type='range'].shambo-slider:disabled {
   contain: layout style;
 }
 
+.shambo-app-item {
+  content-visibility: auto;
+  contain-intrinsic-size: 98px;
+  contain: layout style paint;
+}
+
+.shambo-app-row {
+  content-visibility: auto;
+  contain-intrinsic-size: 62px;
+  contain: layout style paint;
+}
+
 input[type='range'].shambo-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;

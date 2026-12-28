@@ -54,7 +54,7 @@ import org.json.JSONObject;
 import org.xmlpull.v1.XmlPullParser;
 
 public class MainActivity extends BridgeActivity {
-    private static final int BRIDGE_VERSION = 3;
+    private static final int BRIDGE_VERSION = 4;
     private static final int REQUEST_CODE_ROLE_HOME = 4107;
     private static final int REQUEST_CODE_RECORD_AUDIO = 4108;
     private static final int REQUEST_CODE_POST_NOTIFICATIONS = 4109;
@@ -281,6 +281,37 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void launchAccessibilitySettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception ignored) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_SETTINGS);
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(fallback);
+            } catch (Exception ignoredAgain) {
+                // Ignore
+            }
+        }
+    }
+
+    private boolean isLockServiceEnabledInternal() {
+        if (ShamboLockService.getInstance() != null) return true;
+        try {
+            String enabled = Settings.Secure.getString(
+                getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            );
+            if (enabled == null || enabled.isEmpty()) return false;
+            return enabled.contains(getPackageName() + "/" + ShamboLockService.class.getName())
+                || enabled.contains(getPackageName() + "/.ShamboLockService");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private String readNetworkType() {
         try {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -452,6 +483,28 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void openNetworkSettings() {
             runOnUiThread(MainActivity.this::launchNetworkSettings);
+        }
+
+        @JavascriptInterface
+        public boolean isLockServiceEnabled() {
+            return isLockServiceEnabledInternal();
+        }
+
+        @JavascriptInterface
+        public void openAccessibilitySettings() {
+            runOnUiThread(MainActivity.this::launchAccessibilitySettings);
+        }
+
+        @JavascriptInterface
+        public String lockScreen() {
+            ShamboLockService svc = ShamboLockService.getInstance();
+            if (svc != null && svc.lockScreenNow()) {
+                return "locked";
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                return "unsupported";
+            }
+            return "needs_permission";
         }
 
         @JavascriptInterface

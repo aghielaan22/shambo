@@ -139,33 +139,35 @@ export const WidgetStoreScreen: React.FC<WidgetStoreScreenProps> = ({
         title="Widgets Store · Apps, LAbel, Pet & .owl"
         appearance={appearance}
         palette={palette}
-        action={
-          <div className="flex flex-wrap gap-1.5">
-            <TerminalButton palette={palette} variant="primary" onClick={handleScanPhoneApps}>
-              <ScanSearch size={14} />
-              Scan phone apps
-            </TerminalButton>
-            <TerminalButton palette={palette} onClick={() => setBuilderOpen((v) => !v)}>
-              <Code2 size={14} />
-              {builderOpen ? 'Close JSON' : 'Custom JSON'}
-            </TerminalButton>
-          </div>
-        }
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: palette.muted }}>
-          <span className="tabular-nums">
-            {installedCount} active · {fullCatalog.length + 2} available · {phoneApps.length} phone apps visible
+        <div className="flex flex-wrap items-center gap-2">
+          <TerminalButton palette={palette} variant="primary" onClick={handleScanPhoneApps}>
+            <ScanSearch size={14} />
+            Scan phone apps
+          </TerminalButton>
+          <TerminalButton palette={palette} onClick={() => setBuilderOpen((v) => !v)}>
+            <Code2 size={14} />
+            {builderOpen ? 'Close JSON' : 'Custom JSON'}
+          </TerminalButton>
+          <span className="ml-auto text-xs tabular-nums" style={{ color: palette.muted }}>
+            {installedCount} active · {fullCatalog.length + 2} total
           </span>
-          <label className="flex items-center gap-2 rounded-lg border px-2.5 py-1" style={{ borderColor: palette.line, backgroundColor: palette.background }}>
-            <Search size={13} style={{ color: palette.primary }} />
+        </div>
+
+        <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <label className="flex w-full min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 sm:max-w-sm" style={{ borderColor: palette.line, backgroundColor: palette.background }}>
+            <Search size={13} className="shrink-0" style={{ color: palette.primary }} />
             <input
               value={searchDraft}
               onChange={(e) => setSearchDraft(e.target.value)}
               placeholder="Search LAbel, Pet, Outlook, Maps…"
-              className="w-44 bg-transparent text-xs outline-none sm:w-56"
+              className="w-full min-w-0 bg-transparent text-xs outline-none"
               style={{ color: palette.text }}
             />
           </label>
+          <span className="text-[11px] tabular-nums" style={{ color: palette.muted }}>
+            {phoneApps.length} phone apps scanned
+          </span>
         </div>
 
         {scanSummary && (
